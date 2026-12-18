@@ -12,7 +12,7 @@
 #import <objc/runtime.h>
 
 static float gSat=1.55f,gCon=1.2f,gVig=0.35f,gGrao=0.05f;
-static float gBri=0.0f,gExp=0.0f,gNit=0.5f,gTemp=0.0f;
+static float gBri=0.0f,gExp=0.0f,gNit=0.5f,gTempF=0.0f;
 static int gPreset=3; static long gFrames=0;
 static const char *kNomes[]={"OFF","Cinema","NaturalVision","Vibrante/GTA","Cyberpunk Neon","Preto e Branco"};
 static const float kPresets[][4]={{1,1,0,0},{0.9,1.25,0.8,0.25},{1.15,1.08,0.25,0},{1.55,1.2,0.35,0.05},{1.8,1.3,0.6,0.1},{0,1.35,0.7,0.3}};
@@ -100,7 +100,7 @@ static void processar(id cb_, id drawable){
   [enc setRenderPipelineState:gPipe];
   [enc setFragmentTexture:gTemp atIndex:0];
   [enc setFragmentSamplerState:gSampler atIndex:0];
-  float p[4]={gSat,gCon,gVig,gGrao}; float q[4]={gBri,gExp,gNit,gTemp};
+  float p[4]={gSat,gCon,gVig,gGrao}; float q[4]={gBri,gExp,gNit,gTempF};
   float tempo=(float)fmod([NSDate timeIntervalSinceReferenceDate],1000.0);
   [enc setFragmentBytes:p length:sizeof(p) atIndex:0];
   [enc setFragmentBytes:&tempo length:sizeof(tempo) atIndex:1];
@@ -108,8 +108,7 @@ static void processar(id cb_, id drawable){
   [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
   [enc endEncoding];
   gFrames++;
-  if(gFrames%60==0 && gBotao) carregar(); importarPreset();
- dispatch_async(dispatch_get_main_queue(),^{
+  if(gFrames%60==0 && gBotao) dispatch_async(dispatch_get_main_queue(),^{
    [gBotao setTitle:[NSString stringWithFormat:@"ReShade: %s (%ld)",kNomes[gPreset],gFrames]
            forState:UIControlStateNormal];});
  }
@@ -137,14 +136,14 @@ static void salvar(void){
  [d setFloat:gSat forKey:@"rs_sat"];[d setFloat:gCon forKey:@"rs_con"];
  [d setFloat:gVig forKey:@"rs_vig"];[d setFloat:gGrao forKey:@"rs_grao"];
  [d setFloat:gBri forKey:@"rs_bri"];[d setFloat:gExp forKey:@"rs_exp"];
- [d setFloat:gNit forKey:@"rs_nit"];[d setFloat:gTemp forKey:@"rs_temp"];
+ [d setFloat:gNit forKey:@"rs_nit"];[d setFloat:gTempF forKey:@"rs_temp"];
  [d setInteger:gPreset forKey:@"rs_preset"]; [d synchronize];
 }
 static void carregar(void){
  NSUserDefaults *d=[NSUserDefaults standardUserDefaults];
  if([d objectForKey:@"rs_sat"]){ gSat=[d floatForKey:@"rs_sat"];gCon=[d floatForKey:@"rs_con"];
   gVig=[d floatForKey:@"rs_vig"];gGrao=[d floatForKey:@"rs_grao"];gBri=[d floatForKey:@"rs_bri"];
-  gExp=[d floatForKey:@"rs_exp"];gNit=[d floatForKey:@"rs_nit"];gTemp=[d floatForKey:@"rs_temp"];
+  gExp=[d floatForKey:@"rs_exp"];gNit=[d floatForKey:@"rs_nit"];gTempF=[d floatForKey:@"rs_temp"];
   gPreset=(int)[d integerForKey:@"rs_preset"]; }
 }
 static float lerChave(NSString *txt, NSArray *chaves, float atual){
@@ -183,7 +182,7 @@ static NSString *importarPreset(void){
 - (void)sliderMudou:(UISlider*)sl{
  float v=sl.value;
  switch(sl.tag){case 0:gSat=v;break;case 1:gCon=v;break;case 2:gBri=v;break;case 3:gExp=v;break;
-  case 4:gVig=v;break;case 5:gGrao=v;break;case 6:gNit=v;break;case 7:gTemp=v;break;}
+  case 4:gVig=v;break;case 5:gGrao=v;break;case 6:gNit=v;break;case 7:gTempF=v;break;}
  gPreset=6; salvar();
 }
 - (void)presetTocou:(UIButton*)b{ aplicarPreset((int)b.tag); [self sincronizar]; }
@@ -206,7 +205,7 @@ static NSString *importarPreset(void){
 }
 - (void)fechar{ gPainel.hidden=YES; }
 - (void)sincronizar{
- float vals[]={gSat,gCon,gBri,gExp,gVig,gGrao,gNit,gTemp};
+ float vals[]={gSat,gCon,gBri,gExp,gVig,gGrao,gNit,gTempF};
  for(UISlider *sl in gSliders) sl.value=vals[sl.tag];
  if(gBotao) [gBotao setTitle:[NSString stringWithFormat:@"ReShade: %s (%ld)",
    gPreset<6?kNomes[gPreset]:"Personalizado",gFrames] forState:UIControlStateNormal];
@@ -262,13 +261,14 @@ static NSString *importarPreset(void){
 @end
 static void aplicarPreset(int i){ gPreset=i;
  if(i<6){ gSat=kPresets[i][0];gCon=kPresets[i][1];gVig=kPresets[i][2];gGrao=kPresets[i][3];
-  gBri=0;gExp=0;gNit=0.5;gTemp=0; } salvar(); }
+  gBri=0;gExp=0;gNit=0.5;gTempF=0; } salvar(); }
 @interface RSBotao : UIButton @end
 @implementation RSBotao
 - (void)tocou{ [[RSPainel shared] abrir]; }
 @end
 
 __attribute__((constructor)) static void iniciar(void){
+ carregar(); importarPreset();
  Method mn=class_getInstanceMethod([CAMetalLayer class],@selector(nextDrawable));
  if(mn){ oNext=(void*)method_getImplementation(mn); method_setImplementation(mn,(IMP)nNext); }
  unsigned int total=0; Class *classes=objc_copyClassList(&total);
