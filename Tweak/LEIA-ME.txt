@@ -1,0 +1,18 @@
+RESHADE GTA H4YZ1N - DYLIB PRA INJETAR NO GTA V PORT IPA
+Hook Metal: processa cada frame antes de apresentar
+(saturacao, contraste, vinheta, grao). Botao flutuante
+"ReShade: ..." troca preset: OFF, Cinema, NaturalVision,
+Vibrante/GTA, Cyberpunk Neon, Preto e Branco.
+
+INJETAR COM O MESMO APP QUE TU ASSINOU (ESign):
+1. Baixa o ReShadeGTA.dylib
+2. No ESign, abre o IPA do GTA V Port 2.0.0
+3. Mais Configuracoes > Injetar biblioteca/dylib
+   (Inject Dylib) > escolhe o ReShadeGTA.dylib
+4. Assina e instala por cima
+5. Abre o GTA: botao verde no canto troca o preset
+
+Se o GTA fechar ao abrir, a textura do port nao aceita
+escrita (ShaderWrite) ou a classe Metal do teu chip nao
+foi hookada: me manda print/log que ajusto.
+Nao testado no teu aparelho ainda.
