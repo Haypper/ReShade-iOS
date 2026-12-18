@@ -1,0 +1,20 @@
+name: Build ReShadeGTA dylib
+on: [workflow_dispatch, push]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar dylib arm64
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
+            -dynamiclib -fobjc-arc \
+            -framework Foundation -framework UIKit -framework Metal -framework QuartzCore \
+            -install_name @rpath/ReShadeGTA.dylib \
+            -o ReShadeGTA.dylib Tweak/ReShadeGTA.m
+          file ReShadeGTA.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReShadeGTA-dylib
+          path: ReShadeGTA.dylib
