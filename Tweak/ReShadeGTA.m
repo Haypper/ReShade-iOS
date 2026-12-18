@@ -1,4 +1,10 @@
-// ReShadeGTA v2 H4YZ1N - hook Metal amplo
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+// ReShadeGTA v3 H4YZ1N - hook Metal pro GTA V Port
+// Correcao da v2: a textura do drawable NAO tem MTLTextureUsageShaderWrite
+// (framebufferOnly=NO libera shaderRead, nao escrita), entao o compute
+// read_write da v2 nao pegava no frame. A v3 copia o frame pra uma textura
+// intermediaria e desenha de volta no drawable com fragment shader
+// (render target, que e o uso que o drawable aceita).
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <Metal/Metal.h>
@@ -6,88 +12,280 @@
 #import <objc/runtime.h>
 
 static float gSat=1.55f,gCon=1.2f,gVig=0.35f,gGrao=0.05f;
+static float gBri=0.0f,gExp=0.0f,gNit=0.5f,gTemp=0.0f;
 static int gPreset=3; static long gFrames=0;
 static const char *kNomes[]={"OFF","Cinema","NaturalVision","Vibrante/GTA","Cyberpunk Neon","Preto e Branco"};
 static const float kPresets[][4]={{1,1,0,0},{0.9,1.25,0.8,0.25},{1.15,1.08,0.25,0},{1.55,1.2,0.35,0.05},{1.8,1.3,0.6,0.1},{0,1.35,0.7,0.3}};
-static id<MTLComputePipelineState> gPipe=nil;
+static id<MTLRenderPipelineState> gPipe=nil;
+static id<MTLSamplerState> gSampler=nil;
+static id<MTLTexture> gTemp=nil;
+static MTLPixelFormat gFormato=MTLPixelFormatInvalid;
 static UIButton *gBotao=nil;
 
 static NSString *kShader=@
 "#include <metal_stdlib>\nusing namespace metal;\n"
-"kernel void reshade(texture2d<float, access::read_write> tex [[texture(0)]],"
-" constant float4 &p [[buffer(0)]], constant float &tempo [[buffer(1)]],"
-" uint2 gid [[thread_position_in_grid]]){\n"
-" if(gid.x>=tex.get_width()||gid.y>=tex.get_height()) return;\n"
-" float4 c=tex.read(gid); float luma=dot(c.rgb,float3(0.299,0.587,0.114));\n"
+"struct VSOut{ float4 pos [[position]]; float2 uv; };\n"
+"vertex VSOut rs_vs(uint vid [[vertex_id]]){\n"
+" float2 p=float2((vid<<1)&2, vid&2); VSOut o;\n"
+" o.pos=float4(p*2.0-1.0,0.0,1.0); o.uv=float2(p.x,1.0-p.y); return o; }\n"
+"fragment float4 rs_fs(VSOut in [[stage_in]],"
+" texture2d<float> tex [[texture(0)]], sampler s [[sampler(0)]],"
+" constant float4 &p [[buffer(0)]], constant float &tempo [[buffer(1)]], constant float4 &q [[buffer(2)]]){\n"
+" float4 c=tex.sample(s,in.uv);\n"
+" float luma=dot(c.rgb,float3(0.299,0.587,0.114));\n"
 " c.rgb=mix(float3(luma),c.rgb,p.x); c.rgb=(c.rgb-0.5)*p.y+0.5;\n"
-" float2 uv=float2(gid)/float2(tex.get_width(),tex.get_height());\n"
-" c.rgb*=1.0-p.z*smoothstep(0.45,0.95,distance(uv,float2(0.5)));\n"
-" float n=fract(sin(dot(float2(gid)+tempo,float2(12.9898,78.233)))*43758.5453);\n"
-" c.rgb+=(n-0.5)*p.w; tex.write(clamp(c,0.0,1.0),gid);}\n";
+" c.rgb*=1.0-p.z*smoothstep(0.45,0.95,distance(in.uv,float2(0.5)));\n"
+" c.rgb=c.rgb*exp2(q.y)+q.x; c.r+=q.w*0.08; c.b-=q.w*0.08;\n"
+" float3 blur=tex.sample(s,in.uv+float2(0.0015,0)).rgb+tex.sample(s,in.uv-float2(0.0015,0)).rgb+tex.sample(s,in.uv+float2(0,0.0015)).rgb+tex.sample(s,in.uv-float2(0,0.0015)).rgb;\n"
+" c.rgb+=(c.rgb-blur*0.25)*q.z;\n"
+" float n=fract(sin(dot(in.uv*float2(1920.0,1080.0)+tempo,float2(12.9898,78.233)))*43758.5453);\n"
+" c.rgb+=(n-0.5)*p.w; return float4(clamp(c.rgb,0.0,1.0),c.a); }\n";
 
-static BOOL preparar(id<MTLDevice> dev){
- if(gPipe) return YES; NSError *e=nil;
+static BOOL preparar(id<MTLDevice> dev, MTLPixelFormat formato){
+ if(gPipe && gFormato==formato) return YES;
+ NSError *e=nil;
  id<MTLLibrary> lib=[dev newLibraryWithSource:kShader options:nil error:&e];
  if(!lib) return NO;
- gPipe=[dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"reshade"] error:&e];
- return gPipe!=nil;
+ MTLRenderPipelineDescriptor *d=[MTLRenderPipelineDescriptor new];
+ d.vertexFunction=[lib newFunctionWithName:@"rs_vs"];
+ d.fragmentFunction=[lib newFunctionWithName:@"rs_fs"];
+ d.colorAttachments[0].pixelFormat=formato;
+ gPipe=[dev newRenderPipelineStateWithDescriptor:d error:&e];
+ if(!gPipe) return NO;
+ gFormato=formato;
+ if(!gSampler){
+  MTLSamplerDescriptor *sd=[MTLSamplerDescriptor new];
+  sd.minFilter=MTLSamplerMinMagFilterLinear;
+  sd.magFilter=MTLSamplerMinMagFilterLinear;
+  sd.sAddressMode=MTLSamplerAddressModeClampToEdge;
+  sd.tAddressMode=MTLSamplerAddressModeClampToEdge;
+  gSampler=[dev newSamplerStateWithDescriptor:sd];
+ }
+ return gSampler!=nil;
 }
+
+static BOOL prepararTemp(id<MTLDevice> dev, id<MTLTexture> tex){
+ if(gTemp && gTemp.width==tex.width && gTemp.height==tex.height
+    && gTemp.pixelFormat==tex.pixelFormat) return YES;
+ MTLTextureDescriptor *d=[MTLTextureDescriptor
+  texture2DDescriptorWithPixelFormat:tex.pixelFormat
+  width:tex.width height:tex.height mipmapped:NO];
+ d.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite|MTLTextureUsageRenderTarget;
+ d.storageMode=MTLStorageModePrivate;
+ gTemp=[dev newTextureWithDescriptor:d];
+ return gTemp!=nil;
+}
+
 static void processar(id cb_, id drawable){
  if(gPreset==0||!drawable) return;
  @autoreleasepool{
   id<MTLTexture> tex=nil;
   if([drawable respondsToSelector:@selector(texture)]) tex=[drawable texture];
   id<MTLCommandBuffer> cb=(id<MTLCommandBuffer>)cb_;
-  if(!tex||!preparar(cb.device)) return;
-  id<MTLComputeCommandEncoder> enc=[cb computeCommandEncoder];
-  [enc setComputePipelineState:gPipe]; [enc setTexture:tex atIndex:0];
-  float p[4]={gSat,gCon,gVig,gGrao};
-  float tempo=(float)[NSDate timeIntervalSinceReferenceDate];
-  [enc setBytes:p length:sizeof(p) atIndex:0];
-  [enc setBytes:&tempo length:sizeof(tempo) atIndex:1];
-  [enc dispatchThreadgroups:MTLSizeMake((tex.width+15)/16,(tex.height+15)/16,1)
-        threadsPerThreadgroup:MTLSizeMake(16,16,1)];
-  [enc endEncoding]; gFrames++;
-  if(gFrames%120==0 && gBotao) dispatch_async(dispatch_get_main_queue(),^{
+  if(!tex||!preparar(cb.device,tex.pixelFormat)||!prepararTemp(cb.device,tex)) return;
+  // 1) copia o frame do drawable pra textura intermediaria
+  id<MTLBlitCommandEncoder> blit=[cb blitCommandEncoder];
+  [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0
+    sourceOrigin:MTLOriginMake(0,0,0)
+    sourceSize:MTLSizeMake(tex.width,tex.height,1)
+    toTexture:gTemp destinationSlice:0 destinationLevel:0
+    destinationOrigin:MTLOriginMake(0,0,0)];
+  [blit endEncoding];
+  // 2) desenha de volta no drawable aplicando o preset (fragment shader)
+  MTLRenderPassDescriptor *rp=[MTLRenderPassDescriptor renderPassDescriptor];
+  rp.colorAttachments[0].texture=tex;
+  rp.colorAttachments[0].loadAction=MTLLoadActionDontCare;
+  rp.colorAttachments[0].storeAction=MTLStoreActionStore;
+  id<MTLRenderCommandEncoder> enc=[cb renderCommandEncoderWithDescriptor:rp];
+  [enc setRenderPipelineState:gPipe];
+  [enc setFragmentTexture:gTemp atIndex:0];
+  [enc setFragmentSamplerState:gSampler atIndex:0];
+  float p[4]={gSat,gCon,gVig,gGrao}; float q[4]={gBri,gExp,gNit,gTemp};
+  float tempo=(float)fmod([NSDate timeIntervalSinceReferenceDate],1000.0);
+  [enc setFragmentBytes:p length:sizeof(p) atIndex:0];
+  [enc setFragmentBytes:&tempo length:sizeof(tempo) atIndex:1];
+  [enc setFragmentBytes:q length:sizeof(q) atIndex:2];
+  [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+  [enc endEncoding];
+  gFrames++;
+  if(gFrames%60==0 && gBotao) carregar(); importarPreset();
+ dispatch_async(dispatch_get_main_queue(),^{
    [gBotao setTitle:[NSString stringWithFormat:@"ReShade: %s (%ld)",kNomes[gPreset],gFrames]
            forState:UIControlStateNormal];});
  }
 }
+
 static void (*o1)(id,SEL,id)=NULL;
 static void n1(id s,SEL c,id d){ processar(s,d); o1(s,c,d); }
 static void (*o2)(id,SEL,id,double)=NULL;
 static void n2(id s,SEL c,id d,double t){ processar(s,d); o2(s,c,d,t); }
+static void (*o3)(id,SEL,id,double)=NULL;
+static void n3(id s,SEL c,id d,double t){ processar(s,d); o3(s,c,d,t); }
 static id (*oNext)(id,SEL)=NULL;
 static id nNext(id s,SEL c){
  CAMetalLayer *l=(CAMetalLayer*)s;
  if(l.framebufferOnly) l.framebufferOnly=NO;
  return oNext(s,c);
 }
+
+
+static UIView *gPainel=nil;
+static NSMutableArray *gSliders=nil;
+static void aplicarPreset(int i);
+static void salvar(void){
+ NSUserDefaults *d=[NSUserDefaults standardUserDefaults];
+ [d setFloat:gSat forKey:@"rs_sat"];[d setFloat:gCon forKey:@"rs_con"];
+ [d setFloat:gVig forKey:@"rs_vig"];[d setFloat:gGrao forKey:@"rs_grao"];
+ [d setFloat:gBri forKey:@"rs_bri"];[d setFloat:gExp forKey:@"rs_exp"];
+ [d setFloat:gNit forKey:@"rs_nit"];[d setFloat:gTemp forKey:@"rs_temp"];
+ [d setInteger:gPreset forKey:@"rs_preset"]; [d synchronize];
+}
+static void carregar(void){
+ NSUserDefaults *d=[NSUserDefaults standardUserDefaults];
+ if([d objectForKey:@"rs_sat"]){ gSat=[d floatForKey:@"rs_sat"];gCon=[d floatForKey:@"rs_con"];
+  gVig=[d floatForKey:@"rs_vig"];gGrao=[d floatForKey:@"rs_grao"];gBri=[d floatForKey:@"rs_bri"];
+  gExp=[d floatForKey:@"rs_exp"];gNit=[d floatForKey:@"rs_nit"];gTemp=[d floatForKey:@"rs_temp"];
+  gPreset=(int)[d integerForKey:@"rs_preset"]; }
+}
+static float lerChave(NSString *txt, NSArray *chaves, float atual){
+ for(NSString *linha in [txt componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]){
+  NSString *l=[linha lowercaseString];
+  for(NSString *k in chaves) if([l containsString:k] && [l containsString:@"="]){
+   NSString *v=[[l componentsSeparatedByString:@"="] lastObject];
+   return [v floatValue]; } }
+ return atual;
+}
+static NSString *importarPreset(void){
+ // procura preset ReShade/ENB nos Documents do jogo
+ NSString *docs=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+ NSArray *nomes=@[@"reshade-preset.ini",@"ReShadePreset.ini",@"enbseries.ini",@"preset.ini",@"reshade.ini"];
+ for(NSString *n in nomes){
+  NSString *path=[docs stringByAppendingPathComponent:n];
+  NSString *txt=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+  if(!txt) continue;
+  gSat=lerChave(txt,@[@"saturation",@"saturacao",@"color_saturation"],gSat);
+  gCon=lerChave(txt,@[@"contrast",@"contraste"],gCon);
+  gBri=lerChave(txt,@[@"brightness",@"brilho"],gBri);
+  if(gBri>1.5) gBri=(gBri-1.0)*0.2; // ENB usa ~1.0
+  gVig=lerChave(txt,@[@"vignette",@"vinheta"],gVig);
+  gGrao=lerChave(txt,@[@"grain",@"grao",@"filmgrain"],gGrao);
+  gExp=lerChave(txt,@[@"exposure",@"exposicao"],gExp);
+  if(gExp>2) gExp=0;
+  gNit=lerChave(txt,@[@"sharpness",@"nitidez",@"sharpen"],gNit);
+  gPreset=6; salvar();
+  return [NSString stringWithFormat:@"Importado: %@",n];
+ }
+ return @"Nenhum preset em Documents";
+}
+@interface RSPainel : NSObject <UIDocumentPickerDelegate> @end
+@implementation RSPainel
++ (instancetype)shared{ static RSPainel *i; static dispatch_once_t t; dispatch_once(&t,^{i=[RSPainel new];}); return i; }
+- (void)sliderMudou:(UISlider*)sl{
+ float v=sl.value;
+ switch(sl.tag){case 0:gSat=v;break;case 1:gCon=v;break;case 2:gBri=v;break;case 3:gExp=v;break;
+  case 4:gVig=v;break;case 5:gGrao=v;break;case 6:gNit=v;break;case 7:gTemp=v;break;}
+ gPreset=6; salvar();
+}
+- (void)presetTocou:(UIButton*)b{ aplicarPreset((int)b.tag); [self sincronizar]; }
+- (void)importarTocou{
+ UIViewController *root=nil;
+ for(UIWindowScene *s in UIApplication.sharedApplication.connectedScenes)
+  for(UIWindow *w in s.windows) if(w.isKeyWindow) root=w.rootViewController;
+ while(root.presentedViewController) root=root.presentedViewController;
+ UIDocumentPickerViewController *dp=[[UIDocumentPickerViewController alloc]
+  initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
+ dp.delegate=self; [root presentViewController:dp animated:YES completion:nil];
+}
+- (void)documentPicker:(UIDocumentPickerViewController*)c didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls{
+ NSURL *u=urls.firstObject; if(!u) return;
+ NSString *docs=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+ NSString *dest=[docs stringByAppendingPathComponent:@"reshade-preset.ini"];
+ [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+ [[NSFileManager defaultManager] copyItemAtURL:u toURL:[NSURL fileURLWithPath:dest] error:nil];
+ importarPreset(); [self sincronizar];
+}
+- (void)fechar{ gPainel.hidden=YES; }
+- (void)sincronizar{
+ float vals[]={gSat,gCon,gBri,gExp,gVig,gGrao,gNit,gTemp};
+ for(UISlider *sl in gSliders) sl.value=vals[sl.tag];
+ if(gBotao) [gBotao setTitle:[NSString stringWithFormat:@"ReShade: %s (%ld)",
+   gPreset<6?kNomes[gPreset]:"Personalizado",gFrames] forState:UIControlStateNormal];
+}
+- (void)abrir{
+ if(gPainel){ gPainel.hidden=!gPainel.hidden; [self sincronizar]; return; }
+ UIWindow *win=nil;
+ for(UIWindowScene *s in UIApplication.sharedApplication.connectedScenes)
+  for(UIWindow *w in s.windows) if(w.isKeyWindow) win=w;
+ if(!win) return;
+ CGFloat W=MIN(win.bounds.size.width-24,380);
+ UIView *p=[[UIView alloc]initWithFrame:CGRectMake(12,104,W,560)];
+ p.backgroundColor=[UIColor colorWithWhite:0.05 alpha:0.92]; p.layer.cornerRadius=16;
+ p.layer.borderColor=UIColor.greenColor.CGColor; p.layer.borderWidth=1;
+ UILabel *tit=[[UILabel alloc]initWithFrame:CGRectMake(14,8,W-60,28)];
+ tit.text=@"H4YZ1N ReShade Painel"; tit.textColor=UIColor.greenColor;
+ tit.font=[UIFont boldSystemFontOfSize:17]; [p addSubview:tit];
+ UIButton *x=[UIButton buttonWithType:UIButtonTypeSystem];
+ x.frame=CGRectMake(W-46,6,36,32); [x setTitle:@"X" forState:UIControlStateNormal];
+ [x setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+ [x addTarget:self action:@selector(fechar) forControlEvents:UIControlEventTouchUpInside];
+ [p addSubview:x];
+ NSArray *presets=@[@"OFF",@"Cinema",@"NaturalVision",@"Vibrante",@"Neon",@"P&B"];
+ for(int i=0;i<6;i++){ UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
+  b.frame=CGRectMake(12+(i%3)*((W-24)/3),42+(i/3)*38,(W-32)/3,32); b.tag=i;
+  b.backgroundColor=[UIColor colorWithWhite:0.18 alpha:1]; b.layer.cornerRadius=8;
+  [b setTitle:presets[i] forState:UIControlStateNormal];
+  [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+  b.titleLabel.font=[UIFont systemFontOfSize:13];
+  [b addTarget:self action:@selector(presetTocou:) forControlEvents:UIControlEventTouchUpInside];
+  [p addSubview:b]; }
+ NSArray *nomes=@[@"Saturacao",@"Contraste",@"Brilho",@"Exposicao",@"Vinheta",@"Grao",@"Nitidez",@"Temperatura"];
+ float mins[]={0,0.5,-0.3,-1,0,0,0,-1}; float maxs[]={2,1.8,0.3,1,1.5,0.6,2,1};
+ gSliders=[NSMutableArray array];
+ for(int i=0;i<8;i++){ CGFloat y=126+i*46;
+  UILabel *l=[[UILabel alloc]initWithFrame:CGRectMake(14,y,W-28,18)];
+  l.text=nomes[i]; l.textColor=UIColor.whiteColor; l.font=[UIFont systemFontOfSize:13];
+  [p addSubview:l];
+  UISlider *sl=[[UISlider alloc]initWithFrame:CGRectMake(14,y+18,W-28,26)];
+  sl.minimumValue=mins[i]; sl.maximumValue=maxs[i]; sl.tag=i;
+  sl.minimumTrackTintColor=UIColor.greenColor;
+  [sl addTarget:self action:@selector(sliderMudou:) forControlEvents:UIControlEventValueChanged];
+  [p addSubview:sl]; [gSliders addObject:sl]; }
+ UIButton *imp=[UIButton buttonWithType:UIButtonTypeSystem];
+ imp.frame=CGRectMake(12,500,W-24,40); imp.backgroundColor=UIColor.greenColor; imp.layer.cornerRadius=10;
+ [imp setTitle:@"Importar preset ReShade/ENB (.ini)" forState:UIControlStateNormal];
+ [imp setTitleColor:UIColor.blackColor forState:UIControlStateNormal];
+ imp.titleLabel.font=[UIFont boldSystemFontOfSize:14];
+ [imp addTarget:self action:@selector(importarTocou) forControlEvents:UIControlEventTouchUpInside];
+ [p addSubview:imp];
+ [win addSubview:p]; gPainel=p; [self sincronizar];
+}
+@end
+static void aplicarPreset(int i){ gPreset=i;
+ if(i<6){ gSat=kPresets[i][0];gCon=kPresets[i][1];gVig=kPresets[i][2];gGrao=kPresets[i][3];
+  gBri=0;gExp=0;gNit=0.5;gTemp=0; } salvar(); }
 @interface RSBotao : UIButton @end
 @implementation RSBotao
-- (void)tocou{ gPreset=(gPreset+1)%6;
- gSat=kPresets[gPreset][0];gCon=kPresets[gPreset][1];gVig=kPresets[gPreset][2];gGrao=kPresets[gPreset][3];
- [self setTitle:[NSString stringWithFormat:@"ReShade: %s (%ld)",kNomes[gPreset],gFrames] forState:UIControlStateNormal]; }
+- (void)tocou{ [[RSPainel shared] abrir]; }
 @end
 
 __attribute__((constructor)) static void iniciar(void){
- // forca framebufferOnly=NO em toda CAMetalLayer
  Method mn=class_getInstanceMethod([CAMetalLayer class],@selector(nextDrawable));
  if(mn){ oNext=(void*)method_getImplementation(mn); method_setImplementation(mn,(IMP)nNext); }
- // swizzle presentDrawable em TODAS as classes que implementam
  unsigned int total=0; Class *classes=objc_copyClassList(&total);
  for(unsigned int i=0;i<total;i++){
   Class c=classes[i];
   unsigned int mc=0; Method *ms=class_copyMethodList(c,&mc);
   for(unsigned int j=0;j<mc;j++){
    SEL sel=method_getName(ms[j]);
-   if(sel==@selector(presentDrawable:) && !o1){
-     // guarda original da primeira; aplica em todas (implementacao Metal e compartilhada)
-     o1=(void*)method_getImplementation(ms[j]); }
-   if(sel==@selector(presentDrawable:)) method_setImplementation(ms[j],(IMP)n1);
+   if(sel==@selector(presentDrawable:)){
+     if(!o1) o1=(void*)method_getImplementation(ms[j]);
+     method_setImplementation(ms[j],(IMP)n1); }
    if(sel==@selector(presentDrawable:atTime:)){
      if(!o2) o2=(void*)method_getImplementation(ms[j]);
      method_setImplementation(ms[j],(IMP)n2); }
+   if(sel==@selector(presentDrawable:afterMinimumDuration:)){
+     if(!o3) o3=(void*)method_getImplementation(ms[j]);
+     method_setImplementation(ms[j],(IMP)n3); }
   }
   if(ms) free(ms);
  }
@@ -98,9 +296,9 @@ __attribute__((constructor)) static void iniciar(void){
    for(UIWindow *w in s.windows) if(w.isKeyWindow) win=w;
   if(!win) win=UIApplication.sharedApplication.windows.firstObject;
   if(win){ RSBotao *b=[RSBotao buttonWithType:UIButtonTypeSystem];
-   b.frame=CGRectMake(12,60,230,36); b.backgroundColor=[UIColor colorWithWhite:0 alpha:0.55];
+   b.frame=CGRectMake(12,60,250,36); b.backgroundColor=[UIColor colorWithWhite:0 alpha:0.55];
    b.layer.cornerRadius=10; [b setTitleColor:UIColor.greenColor forState:UIControlStateNormal];
-   [b setTitle:@"ReShade: Vibrante/GTA (0)" forState:UIControlStateNormal];
+   [b setTitle:@"ReShade: Painel" forState:UIControlStateNormal];
    [b addTarget:b action:@selector(tocou) forControlEvents:UIControlEventTouchUpInside];
    [win addSubview:b]; gBotao=b; }
  });
