@@ -1,0 +1,19 @@
+RESHADE iOS - IPA (H4YZ1N)
+Refeito pra iOS em SwiftUI + Metal/CoreImage.
+
+LIMITE HONESTO: o ReShade de PC injeta DirectX/OpenGL/Vulkan
+dentro do jogo no Windows. No iOS nenhum app injeta dentro
+de outro jogo (sandbox da Apple, sem JIT). Entao este IPA e
+o ReShade possivel no iPhone: app de pos-processamento com
+os mesmos efeitos (cor, contraste, nitidez, vinheta, grao,
+temperatura, presets Cinema/Vibrante/NaturalVision/Neon)
+aplicados em foto, print e imagem do jogo, em tempo real.
+
+COMPILAR O IPA SEM PC:
+1. Cria repo no GitHub e sobe esta pasta
+2. Aba Actions > Build IPA sem assinatura > Run workflow
+3. Baixa o artifact ReShadeIOS-IPA (ReShadeIOS-unsigned.ipa)
+4. Instala com AltStore/SideStore assinando com teu Apple ID
+   (gratis dura 7 dias, renova no AltStore)
+
+COM PC MAC: abre com XcodeGen + Xcode e roda no iPhone 14.
