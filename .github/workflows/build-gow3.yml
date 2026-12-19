@@ -12,7 +12,7 @@ jobs:
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           mkdir -p Payload/H4YZ1NGoW3.app
-          swiftc -sdk "$SDK" -target arm64-apple-ios16.0 -O \
+          swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0 -O \
             -o Payload/H4YZ1NGoW3.app/H4YZ1NGoW3 GoW3/main.swift
           cp GoW3/Info.plist Payload/H4YZ1NGoW3.app/Info.plist
           printf 'APPL????' > Payload/H4YZ1NGoW3.app/PkgInfo
