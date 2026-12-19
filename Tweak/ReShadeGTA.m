@@ -1,4 +1,5 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+// ReShadeGTA v7.1 H4YZ1N - corrige FPS/dinamica/autoTemp/motion/screenshot/perfis da v7
 // ReShadeGTA v5 H4YZ1N - painel rolavel (landscape) + fix crash Personalizado
 // ReShadeGTA v3 H4YZ1N - hook Metal pro GTA V Port
 // Correcao da v2: a textura do drawable NAO tem MTLTextureUsageShaderWrite
@@ -19,6 +20,8 @@ static float gBri=0.0f,gExp=0.0f,gNit=0.5f,gTempF=0.0f;
 static float gCroma=0.0f,gBloom=0.0f,gGamma=1.0f,gSplit=0.0f; static BOOL gPerf=NO;
 static float gFxaa=0.0f,gMotion=0.0f,gDof=0.0f,gPretos=0.0f;
 static BOOL gMostrarFPS=YES,gDinamica=NO,gAutoTemp=NO; static float gEscala=1.0f;
+static double gJanelaInicio=0; static long gJanelaFrames=0; static float gFPSAtual=0;
+static BOOL gDinamicaSkip=NO; static float gTempAuto=0.0f;
 static id<MTLTexture> gPrev=nil; static UILabel *gFPSLabel=nil;
 static int gPreset=3; static long gFrames=0;
 static const char *kNomes[]={"OFF","Cinema","NaturalVision","Vibrante/GTA","Cyberpunk Neon","Preto e Branco"};
@@ -93,9 +96,41 @@ static BOOL prepararTemp(id<MTLDevice> dev, id<MTLTexture> tex){
  return gTemp!=nil;
 }
 
+static BOOL prepararPrev(id<MTLDevice> dev, id<MTLTexture> tex){
+ if(gPrev && gPrev.width==tex.width && gPrev.height==tex.height
+    && gPrev.pixelFormat==tex.pixelFormat) return YES;
+ MTLTextureDescriptor *d=[MTLTextureDescriptor
+  texture2DDescriptorWithPixelFormat:tex.pixelFormat
+  width:tex.width height:tex.height mipmapped:NO];
+ d.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite;
+ d.storageMode=MTLStorageModeShared;
+ gPrev=[dev newTextureWithDescriptor:d];
+ return gPrev!=nil;
+}
+static void contarFPS(void){
+ double agora=[NSDate timeIntervalSinceReferenceDate];
+ if(gJanelaInicio==0) gJanelaInicio=agora;
+ gJanelaFrames++;
+ double dt=agora-gJanelaInicio;
+ if(dt>=0.5){
+  gFPSAtual=(float)(gJanelaFrames/dt); gJanelaFrames=0; gJanelaInicio=agora;
+  if(gDinamica){ if(gFPSAtual<25) gDinamicaSkip=YES; else if(gFPSAtual>28) gDinamicaSkip=NO; }
+  else gDinamicaSkip=NO;
+  if(gAutoTemp){ NSDateComponents *c=[[NSCalendar currentCalendar]
+    components:NSCalendarUnitHour|NSCalendarUnitMinute fromDate:[NSDate date]];
+   float h=c.hour+c.minute/60.0f; // dia quente, noite fria (horario do relogio)
+   gTempAuto=(h>=6&&h<18)?0.35f:-0.35f; }
+  float fps=gFPSAtual; BOOL mostrar=gMostrarFPS;
+  dispatch_async(dispatch_get_main_queue(),^{
+   if(gFPSLabel){ gFPSLabel.hidden=!mostrar;
+    gFPSLabel.text=[NSString stringWithFormat:@"%.0f FPS",fps]; }});
+ }
+}
 static void processar(id cb_, id drawable){
- if(gPreset==0||!drawable) return;
- static int salto=0; if(gPerf && (++salto%2)) return;
+ if(!drawable) return;
+ contarFPS();
+ if(gPreset==0) return;
+ static int salto=0; if((gPerf||gDinamicaSkip) && (++salto%2)) return;
  @autoreleasepool{
   id<MTLTexture> tex=nil;
   if([drawable respondsToSelector:@selector(texture)]) tex=[drawable texture];
@@ -118,7 +153,7 @@ static void processar(id cb_, id drawable){
   [enc setRenderPipelineState:gPipe];
   [enc setFragmentTexture:gTemp atIndex:0];
   [enc setFragmentSamplerState:gSampler atIndex:0];
-  float p[4]={gSat,gCon,gVig,gGrao}; float q[4]={gBri,gExp,gNit,gTempF}; float r[4]={gCroma,gBloom,gGamma,gSplit,gFxaa,gMotion,gDof,gPretos}; float t[4]={gFxaa,gMotion,gDof,gPretos};
+  float p[4]={gSat,gCon,gVig,gGrao}; float q[4]={gBri,gExp,gNit,gAutoTemp?gTempAuto:gTempF}; float r[4]={gCroma,gBloom,gGamma,gSplit}; float t[4]={gFxaa,gMotion,gDof,gPretos};
   float tempo=(float)fmod([NSDate timeIntervalSinceReferenceDate],1000.0);
   [enc setFragmentBytes:p length:sizeof(p) atIndex:0];
   [enc setFragmentBytes:&tempo length:sizeof(tempo) atIndex:1];
@@ -128,6 +163,14 @@ static void processar(id cb_, id drawable){
   [enc setFragmentTexture:(gPrev?:gTemp) atIndex:1];
   [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
   [enc endEncoding];
+  if(gMotion>0.01 && prepararPrev(cb.device,tex)){
+   id<MTLBlitCommandEncoder> b2=[cb blitCommandEncoder];
+   [b2 copyFromTexture:gTemp sourceSlice:0 sourceLevel:0
+     sourceOrigin:MTLOriginMake(0,0,0)
+     sourceSize:MTLSizeMake(tex.width,tex.height,1)
+     toTexture:gPrev destinationSlice:0 destinationLevel:0
+     destinationOrigin:MTLOriginMake(0,0,0)];
+   [b2 endEncoding]; }
   gFrames++;
   if(gFrames%60==0 && gBotao) dispatch_async(dispatch_get_main_queue(),^{
    [gBotao setTitle:[NSString stringWithFormat:@"ReShade: %s (%ld)",nomePreset(),gFrames]
@@ -159,6 +202,11 @@ static void salvar(void){
  [d setFloat:gBri forKey:@"rs_bri"];[d setFloat:gExp forKey:@"rs_exp"];
  [d setFloat:gNit forKey:@"rs_nit"];[d setFloat:gTempF forKey:@"rs_temp"];
  [d setFloat:gCroma forKey:@"rs_croma"];[d setFloat:gBloom forKey:@"rs_bloom"];[d setFloat:gGamma forKey:@"rs_gamma"];
+ [d setFloat:gSplit forKey:@"rs_split"];[d setFloat:gFxaa forKey:@"rs_fxaa"];
+ [d setFloat:gMotion forKey:@"rs_motion"];[d setFloat:gDof forKey:@"rs_dof"];
+ [d setFloat:gPretos forKey:@"rs_pretos"];
+ [d setBool:gPerf forKey:@"rs_perf"];[d setBool:gMostrarFPS forKey:@"rs_fps"];
+ [d setBool:gDinamica forKey:@"rs_dinamica"];[d setBool:gAutoTemp forKey:@"rs_autotemp"];
  [d setInteger:gPreset forKey:@"rs_preset"]; [d synchronize];
 }
 static void carregar(void){
@@ -167,7 +215,11 @@ static void carregar(void){
   gVig=[d floatForKey:@"rs_vig"];gGrao=[d floatForKey:@"rs_grao"];gBri=[d floatForKey:@"rs_bri"];
   gExp=[d floatForKey:@"rs_exp"];gNit=[d floatForKey:@"rs_nit"];gTempF=[d floatForKey:@"rs_temp"];
   gPreset=(int)[d integerForKey:@"rs_preset"];
-  if([d objectForKey:@"rs_croma"]){gCroma=[d floatForKey:@"rs_croma"];gBloom=[d floatForKey:@"rs_bloom"];gGamma=[d floatForKey:@"rs_gamma"];} }
+  if([d objectForKey:@"rs_croma"]){gCroma=[d floatForKey:@"rs_croma"];gBloom=[d floatForKey:@"rs_bloom"];gGamma=[d floatForKey:@"rs_gamma"];}
+  if([d objectForKey:@"rs_fxaa"]){gSplit=[d floatForKey:@"rs_split"];gFxaa=[d floatForKey:@"rs_fxaa"];
+   gMotion=[d floatForKey:@"rs_motion"];gDof=[d floatForKey:@"rs_dof"];gPretos=[d floatForKey:@"rs_pretos"];}
+  if([d objectForKey:@"rs_fps"]){gPerf=[d boolForKey:@"rs_perf"];gMostrarFPS=[d boolForKey:@"rs_fps"];
+   gDinamica=[d boolForKey:@"rs_dinamica"];gAutoTemp=[d boolForKey:@"rs_autotemp"];} }
 }
 static float lerChave(NSString *txt, NSArray *chaves, float atual){
  for(NSString *linha in [txt componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]){
@@ -237,7 +289,7 @@ static NSString *importarPreset(void){
 }
 - (void)perfTocou:(UIButton*)b{ gPerf=!gPerf;
  [b setTitle:gPerf?@"Modo performance: LIGADO":@"Modo performance (metade dos frames)" forState:UIControlStateNormal]; }
-- (void)resetTocou{ aplicarPreset(2); gCroma=0;gBloom=0;gGamma=1;gSplit=0; salvar(); [self sincronizar]; }
+- (void)resetTocou{ aplicarPreset(2); gCroma=0;gBloom=0;gGamma=1;gSplit=0;gFxaa=0;gMotion=0;gDof=0;gPretos=0; salvar(); [self sincronizar]; }
 - (void)exportarTocou{
  NSString *ini=[NSString stringWithFormat:
   @"[H4YZ1N ReShade]\nSaturation=%.3f\nContrast=%.3f\nBrightness=%.3f\nExposure=%.3f\nVignette=%.3f\nGrain=%.3f\nSharpness=%.3f\nTemperature=%.3f\nChromaticAberration=%.3f\nBloom=%.3f\nGamma=%.3f\n",
@@ -253,26 +305,66 @@ static NSString *importarPreset(void){
   initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
  [root presentViewController:share animated:YES completion:nil];
 }
-- (void)fpsTocou{ gMostrarFPS=!gMostrarFPS; }
-- (void)dinamicaTocou{ gDinamica=!gDinamica; }
-- (void)autoTempTocou{ gAutoTemp=!gAutoTemp; }
+- (void)fpsTocou:(UIButton*)b{ gMostrarFPS=!gMostrarFPS; salvar();
+ if(gFPSLabel) gFPSLabel.hidden=!gMostrarFPS;
+ [b setTitle:gMostrarFPS?@"FPS na tela: LIGADO":@"FPS na tela: desligado" forState:UIControlStateNormal]; }
+- (void)dinamicaTocou:(UIButton*)b{ gDinamica=!gDinamica; if(!gDinamica) gDinamicaSkip=NO; salvar();
+ [b setTitle:gDinamica?@"Resolucao dinamica auto: LIGADA":@"Resolucao dinamica auto" forState:UIControlStateNormal]; }
+- (void)autoTempTocou:(UIButton*)b{ gAutoTemp=!gAutoTemp; salvar();
+ [b setTitle:gAutoTemp?@"Temperatura auto dia/noite: LIGADA":@"Temperatura auto dia/noite" forState:UIControlStateNormal]; }
 - (void)screenshotTocou{
- if(!gTemp) return;
- NSUInteger w=gTemp.width,h=gTemp.height;
+ if(!gTemp||!gPipe) return;
+ id<MTLDevice> dev=gTemp.device; NSUInteger w=gTemp.width,h=gTemp.height;
+ MTLTextureDescriptor *d=[MTLTextureDescriptor
+  texture2DDescriptorWithPixelFormat:gTemp.pixelFormat width:w height:h mipmapped:NO];
+ d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
+ d.storageMode=MTLStorageModeShared;
+ id<MTLTexture> shot=[dev newTextureWithDescriptor:d]; if(!shot) return;
+ id<MTLCommandBuffer> cb=[dev newCommandQueue].commandBuffer;
+ MTLRenderPassDescriptor *rp=[MTLRenderPassDescriptor renderPassDescriptor];
+ rp.colorAttachments[0].texture=shot;
+ rp.colorAttachments[0].loadAction=MTLLoadActionDontCare;
+ rp.colorAttachments[0].storeAction=MTLStoreActionStore;
+ id<MTLRenderCommandEncoder> enc=[cb renderCommandEncoderWithDescriptor:rp];
+ [enc setRenderPipelineState:gPipe];
+ [enc setFragmentTexture:gTemp atIndex:0];
+ [enc setFragmentSamplerState:gSampler atIndex:0];
+ float p[4]={gSat,gCon,gVig,gGrao}; float q[4]={gBri,gExp,gNit,gAutoTemp?gTempAuto:gTempF};
+ float r[4]={gCroma,gBloom,gGamma,gSplit}; float t[4]={gFxaa,gMotion,gDof,gPretos};
+ float tempo=0;
+ [enc setFragmentBytes:p length:sizeof(p) atIndex:0];
+ [enc setFragmentBytes:&tempo length:sizeof(tempo) atIndex:1];
+ [enc setFragmentBytes:q length:sizeof(q) atIndex:2];
+ [enc setFragmentBytes:r length:sizeof(r) atIndex:3];
+ [enc setFragmentBytes:t length:sizeof(t) atIndex:4];
+ [enc setFragmentTexture:(gPrev?:gTemp) atIndex:1];
+ [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+ [enc endEncoding]; [cb commit]; [cb waitUntilCompleted];
  NSMutableData *data=[NSMutableData dataWithLength:w*h*4];
- [gTemp getBytes:data.mutableBytes bytesPerRow:w*4
+ [shot getBytes:data.mutableBytes bytesPerRow:w*4
    fromRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0];
+ BOOL bgra=(gTemp.pixelFormat==MTLPixelFormatBGRA8Unorm||gTemp.pixelFormat==MTLPixelFormatBGRA8Unorm_sRGB);
  CGColorSpaceRef cs=CGColorSpaceCreateDeviceRGB();
  CGContextRef ctx=CGBitmapContextCreate(data.mutableBytes,w,h,8,w*4,cs,
-   kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+   bgra?(kCGImageAlphaPremultipliedFirst|kCGBitmapByteOrder32Little)
+       :(kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big));
  CGImageRef img=CGBitmapContextCreateImage(ctx);
  UIImage *ui=[UIImage imageWithCGImage:img];
- [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
-   [PHAssetChangeRequest creationRequestForAssetFromImage:ui]; } completionHandler:nil];
  CGImageRelease(img); CGContextRelease(ctx); CGColorSpaceRelease(cs);
+ if(!ui) return;
+ NSString *docs=[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES) firstObject];
+ NSString *path=[docs stringByAppendingPathComponent:@"reshade-screenshot.png"];
+ [UIImagePNGRepresentation(ui) writeToFile:path atomically:YES];
+ UIViewController *root=nil;
+ for(UIWindowScene *sc in UIApplication.sharedApplication.connectedScenes)
+  for(UIWindow *win in sc.windows) if(win.isKeyWindow) root=win.rootViewController;
+ while(root.presentedViewController) root=root.presentedViewController;
+ UIActivityViewController *share=[[UIActivityViewController alloc]
+  initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
+ [root presentViewController:share animated:YES completion:nil];
 }
 - (NSArray*)valoresAtuais{ return @[@(gSat),@(gCon),@(gBri),@(gExp),@(gVig),@(gGrao),@(gNit),@(gTempF),
-  @(gCroma),@(gBloom),@(gGamma),@(gFxaa),@(gMotion),@(gDof),@(gPretos)]; }
+  @(gCroma),@(gBloom),@(gGamma),@(gFxaa),@(gMotion),@(gDof),@(gPretos),@(gSplit)]; }
 - (void)perfilSalvar:(UILongPressGestureRecognizer*)g{
  if(g.state!=UIGestureRecognizerStateBegan) return;
  int slot=(int)g.view.tag-4;
@@ -288,6 +380,7 @@ static NSString *importarPreset(void){
  gVig=[v[4] floatValue];gGrao=[v[5] floatValue];gNit=[v[6] floatValue];gTempF=[v[7] floatValue];
  gCroma=[v[8] floatValue];gBloom=[v[9] floatValue];gGamma=[v[10] floatValue];
  gFxaa=[v[11] floatValue];gMotion=[v[12] floatValue];gDof=[v[13] floatValue];gPretos=[v[14] floatValue];
+ if(v.count>15) gSplit=[v[15] floatValue];
  gPreset=6; salvar(); [self sincronizar];
 }
 - (void)fechar{ gPainel.hidden=YES; }
@@ -328,8 +421,6 @@ static NSString *importarPreset(void){
   [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
   b.titleLabel.font=[UIFont systemFontOfSize:13];
   [b addTarget:self action:@selector(presetTocou:) forControlEvents:UIControlEventTouchUpInside];
-  if(i>=5&&i<=7){ UILongPressGestureRecognizer *lp=[[UILongPressGestureRecognizer alloc]
-    initWithTarget:self action:@selector(perfilSalvar:)]; [b addGestureRecognizer:lp]; }
   [scroll addSubview:b]; }
  NSArray *nomes=@[@"Saturacao",@"Contraste",@"Brilho",@"Exposicao",@"Vinheta",@"Grao",@"Nitidez",@"Temperatura",@"Aberracao cromatica",@"Bloom / brilho neon",@"Gamma / sombras",@"Comparar antes/depois",@"FXAA anti-serrilhado",@"Motion blur",@"Profundidade de campo",@"Pretos / sombras"];
  float mins[]={0,0.5,-0.3,-1,0,0,0,-1,0,0,0.5,0,0,0,0,-1}; float maxs[]={2,1.8,0.3,1,1.5,0.6,2,1,1,1,1.8,1,1,1,1,1};
@@ -351,7 +442,7 @@ static NSString *importarPreset(void){
  [imp addTarget:self action:@selector(importarTocou) forControlEvents:UIControlEventTouchUpInside];
  [scroll addSubview:imp];
  NSArray *extras=@[@"Modo performance (metade dos frames)",@"FPS na tela: ligado/desligado",@"Resolucao dinamica auto",@"Temperatura auto dia/noite",@"Screenshot com efeito",@"Perfil 1 (toque carrega, segurar salva)",@"Perfil 2 (toque carrega, segurar salva)",@"Perfil 3 (toque carrega, segurar salva)",@"Exportar meu preset (.ini)",@"Resetar tudo"];
- SEL acoes[]={@selector(perfTocou:),@selector(fpsTocou),@selector(dinamicaTocou),@selector(autoTempTocou),@selector(screenshotTocou),@selector(perfilTocou:),@selector(perfilTocou:),@selector(perfilTocou:),@selector(exportarTocou),@selector(resetTocou)};
+ SEL acoes[]={@selector(perfTocou:),@selector(fpsTocou:),@selector(dinamicaTocou:),@selector(autoTempTocou:),@selector(screenshotTocou),@selector(perfilTocou:),@selector(perfilTocou:),@selector(perfilTocou:),@selector(exportarTocou),@selector(resetTocou)};
  for(int i=0;i<10;i++){ UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];
   b.frame=CGRectMake(12,924+i*46,W-24,38); b.tag=i;
   b.backgroundColor=[UIColor colorWithWhite:0.18 alpha:1]; b.layer.cornerRadius=10;
@@ -359,13 +450,15 @@ static NSString *importarPreset(void){
   [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
   b.titleLabel.font=[UIFont systemFontOfSize:14];
   [b addTarget:self action:acoes[i] forControlEvents:UIControlEventTouchUpInside];
+  if(i>=5&&i<=7){ UILongPressGestureRecognizer *lp=[[UILongPressGestureRecognizer alloc]
+    initWithTarget:self action:@selector(perfilSalvar:)]; [b addGestureRecognizer:lp]; }
   [scroll addSubview:b]; }
  [win addSubview:p]; gPainel=p; [self sincronizar];
 }
 @end
 static void aplicarPreset(int i){ gPreset=i;
  if(i<6){ gSat=kPresets[i][0];gCon=kPresets[i][1];gVig=kPresets[i][2];gGrao=kPresets[i][3];
-  gBri=0;gExp=0;gNit=0.5;gTempF=0;gCroma=0;gBloom=0;gGamma=1;gSplit=0; } salvar(); }
+  gBri=0;gExp=0;gNit=0.5;gTempF=0;gCroma=0;gBloom=0;gGamma=1;gSplit=0;gFxaa=0;gMotion=0;gDof=0;gPretos=0; } salvar(); }
 @interface RSBotao : UIButton @end
 @implementation RSBotao
 - (void)tocou{ [[RSPainel shared] abrir]; }
@@ -409,7 +502,7 @@ __attribute__((constructor)) static void iniciar(void){
    fl.textColor=UIColor.greenColor; fl.font=[UIFont boldSystemFontOfSize:16];
    fl.textAlignment=NSTextAlignmentRight; fl.text=@"-- FPS";
    fl.backgroundColor=[UIColor colorWithWhite:0 alpha:0.45]; fl.layer.cornerRadius=8;
-   fl.clipsToBounds=YES; fl.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin;
+   fl.clipsToBounds=YES; fl.hidden=!gMostrarFPS; fl.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin;
    [win addSubview:fl]; gFPSLabel=fl;
    [NSTimer scheduledTimerWithTimeInterval:0.12 repeats:YES block:^(NSTimer *t){
      static BOOL apertado=NO;
