@@ -1,0 +1,24 @@
+name: Build H4YZ1N GoW3 IPA
+on:
+  push:
+    paths: ['GoW3/**', '.github/workflows/build-gow3.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar IPA sem assinatura
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p Payload/H4YZ1NGoW3.app
+          swiftc -sdk "$SDK" -target arm64-apple-ios16.0 -O \
+            -o Payload/H4YZ1NGoW3.app/H4YZ1NGoW3 GoW3/main.swift
+          cp GoW3/Info.plist Payload/H4YZ1NGoW3.app/Info.plist
+          printf 'APPL????' > Payload/H4YZ1NGoW3.app/PkgInfo
+          zip -r H4YZ1N-GoW3-unsigned.ipa Payload
+          ls -lh H4YZ1N-GoW3-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H4YZ1N-GoW3-IPA
+          path: H4YZ1N-GoW3-unsigned.ipa
