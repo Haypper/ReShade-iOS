@@ -10,7 +10,7 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
             -dynamiclib -fobjc-arc \
-            -framework Foundation -framework UIKit -framework Metal -framework QuartzCore -framework UniformTypeIdentifiers -framework GameController -framework Photos \
+            -framework Foundation -framework UIKit -framework Metal -framework QuartzCore -framework UniformTypeIdentifiers -framework GameController -framework Photos -framework CoreGraphics \
             -install_name @rpath/ReShadeGTA.dylib \
             -o ReShadeGTA.dylib Tweak/ReShadeGTA.m
           file ReShadeGTA.dylib
