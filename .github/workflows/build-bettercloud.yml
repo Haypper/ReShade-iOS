@@ -13,10 +13,11 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           mkdir -p Payload/H4YZ1NBetterCloud.app
           swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0 -O \
-            -framework SwiftUI -framework WebKit \
+            -framework SwiftUI -framework WebKit -framework GameController \
             -o Payload/H4YZ1NBetterCloud.app/H4YZ1NBetterCloud BetterCloudIPA/main.swift
           cp BetterCloudIPA/Info.plist Payload/H4YZ1NBetterCloud.app/Info.plist
           cp BetterCloudIPA/bettercloud.js Payload/H4YZ1NBetterCloud.app/bettercloud.js
+          cp BetterCloudIPA/AppIcon*.png Payload/H4YZ1NBetterCloud.app/
           printf 'APPL????' > Payload/H4YZ1NBetterCloud.app/PkgInfo
           zip -r H4YZ1N-BetterCloud-unsigned.ipa Payload
           ls -lh H4YZ1N-BetterCloud-unsigned.ipa
