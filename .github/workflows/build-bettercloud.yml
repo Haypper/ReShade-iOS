@@ -1,0 +1,26 @@
+name: Build H4YZ1N BetterCloud IPA
+on:
+  push:
+    paths: ['BetterCloudIPA/**', '.github/workflows/build-bettercloud.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar IPA sem assinatura
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p Payload/H4YZ1NBetterCloud.app
+          swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0 -O \
+            -framework SwiftUI -framework WebKit \
+            -o Payload/H4YZ1NBetterCloud.app/H4YZ1NBetterCloud BetterCloudIPA/main.swift
+          cp BetterCloudIPA/Info.plist Payload/H4YZ1NBetterCloud.app/Info.plist
+          cp BetterCloudIPA/bettercloud.js Payload/H4YZ1NBetterCloud.app/bettercloud.js
+          printf 'APPL????' > Payload/H4YZ1NBetterCloud.app/PkgInfo
+          zip -r H4YZ1N-BetterCloud-unsigned.ipa Payload
+          ls -lh H4YZ1N-BetterCloud-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H4YZ1N-BetterCloud-IPA
+          path: H4YZ1N-BetterCloud-unsigned.ipa
