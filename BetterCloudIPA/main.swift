@@ -2,22 +2,19 @@ import SwiftUI
 import WebKit
 import GameController
 
-// Ponte de controle: WKWebView nao expoe o controle Bluetooth pra pagina.
-// Le o GCController nativo e injeta um gamepad virtual via navigator.getGamepads.
+// H4YZ1N Better Cloud v10.2.1
+// Correcao sobre a v10.2: o ControladorWeb agora vive no Coordinator do
+// UIViewRepresentable (retido pelo SwiftUI enquanto a tela existe).
+// Na v10.2 ele era uma propriedade da struct da view e os delegates do
+// WKWebView sao fracos (weak): nada garantia o controlador vivo, e se ele
+// fosse liberado a ponte do controle e o popup de login morriam juntos.
+// Tambem: evento gamepaddisconnected ao desconectar, null enviado uma vez
+// so (sem evaluateJavaScript 60x/s a toa) e nome do controle via JSON.
 let ponteJS = """
 (function(){
   if (window.__h4PadInstalado) return; window.__h4PadInstalado = true;
   var estado = null;
   function botao(v){ return {pressed: v > 0.5, touched: v > 0.1, value: v}; }
-  window.__h4Pad = function(s){
-    var novo = !estado && s;
-    estado = s;
-    if (novo) {
-      var ev = new Event('gamepadconnected');
-      ev.gamepad = montar();
-      window.dispatchEvent(ev);
-    }
-  };
   function montar(){
     if (!estado) return null;
     return {
@@ -25,9 +22,25 @@ let ponteJS = """
       index: 0, connected: true, mapping: 'standard',
       timestamp: performance.now(),
       axes: estado.axes,
-      buttons: estado.buttons.map(botao)
+      buttons: estado.buttons.map(botao),
+      hapticActuators: [], vibrationActuator: null
     };
   }
+  window.__h4Pad = function(s){
+    var novo = !estado && s;
+    var saiu = estado && !s;
+    var ultimo = saiu ? montar() : null;
+    estado = s;
+    if (novo) {
+      var ev = new Event('gamepadconnected');
+      ev.gamepad = montar();
+      window.dispatchEvent(ev);
+    } else if (saiu) {
+      var ev2 = new Event('gamepaddisconnected');
+      ev2.gamepad = ultimo;
+      window.dispatchEvent(ev2);
+    }
+  };
   var original = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : null;
   navigator.getGamepads = function(){
     var pad = montar();
@@ -40,14 +53,20 @@ let ponteJS = """
 final class ControladorWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
  var web: WKWebView?
  var timer: Timer?
+ var tinhaControle = false
  func iniciarPonte(){
   timer?.invalidate()
   timer = Timer.scheduledTimer(withTimeInterval: 1.0/60.0, repeats: true) { [weak self] _ in
    guard let self, let web = self.web else { return }
-   guard let pad = GCController.controllers().first?.extendedGamepad else {
-    web.evaluateJavaScript("window.__h4Pad && window.__h4Pad(null)", completionHandler: nil)
+   guard let controle = GCController.controllers().first,
+         let pad = controle.extendedGamepad else {
+    if self.tinhaControle {
+     self.tinhaControle = false
+     web.evaluateJavaScript("window.__h4Pad && window.__h4Pad(null)", completionHandler: nil)
+    }
     return
    }
+   self.tinhaControle = true
    let b: [Float] = [
     pad.buttonA.isPressed ? 1 : 0, pad.buttonB.isPressed ? 1 : 0,
     pad.buttonX.isPressed ? 1 : 0, pad.buttonY.isPressed ? 1 : 0,
@@ -65,9 +84,10 @@ final class ControladorWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
     pad.leftThumbstick.xAxis.value, -pad.leftThumbstick.yAxis.value,
     pad.rightThumbstick.xAxis.value, -pad.rightThumbstick.yAxis.value
    ]
-   let nome = (GCController.controllers().first?.vendorName ?? "Controle Bluetooth")
-    .replacingOccurrences(of: "'", with: "")
-   let js = "window.__h4Pad && window.__h4Pad({id:'\(nome)',axes:\(eixos),buttons:\(b)})"
+   let nome = controle.vendorName ?? "Controle Bluetooth"
+   let nomeJSON = (try? JSONSerialization.data(withJSONObject: [nome]))
+    .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"Controle Bluetooth\"]"
+   let js = "window.__h4Pad && window.__h4Pad({id:\(nomeJSON)[0],axes:\(eixos),buttons:\(b)})"
    web.evaluateJavaScript(js, completionHandler: nil)
   }
  }
@@ -79,8 +99,11 @@ final class ControladorWeb: NSObject, WKNavigationDelegate, WKUIDelegate {
 }
 
 struct WebXbox: UIViewRepresentable {
- let controlador = ControladorWeb()
+ // O Coordinator e retido pelo SwiftUI: e ele que mantem o controlador
+ // (delegates fracos + timer da ponte) vivo enquanto a tela existe.
+ func makeCoordinator() -> ControladorWeb { ControladorWeb() }
  func makeUIView(context: Context) -> WKWebView {
+  let controlador = context.coordinator
   let cfg = WKWebViewConfiguration()
   cfg.websiteDataStore = .default()
   cfg.allowsInlineMediaPlayback = true
