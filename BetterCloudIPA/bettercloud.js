@@ -4117,110 +4117,44 @@ main();
 })();
 // ==================== FIM H4YZ1N PLATAFORMA — ABA NO PAINEL ====================
 
-// ==================== H4YZ1N v10.1 — PAINEL + ANTI-AFK/RECONEXAO (corrigido) ====================
-// Correcoes vs v10: (1) atividade do CONTROLE FISICO conta como input — na v10
-// so teclado/toque contavam, entao o pulso disparava no meio do jogo;
-// (2) pulso de verdade no analógico via getGamepads (o xCloud le o controle
-// por ai) — na v10 era um Shift sintetico: com XPAD desligado nao fazia nada
-// pra sessao, com XPAD ligado apertava o B; (3) fechar o painel minimiza pra
-// um botao H4 que reabre — na v10 fechava pra sempre ate recarregar;
-// (4) so roda nos dominios do Xbox — no IPA a v10 aparecia ate na tela de
-// login da Microsoft.
+// ==================== H4YZ1N v10.2 — PAINEL (sem anti-AFK) ====================
 (function(){
-  if (window.__H4YZ1N_V10__) return; window.__H4YZ1N_V10__ = true;
-  var host = location.hostname || '';
-  if (host !== 'play.xbox.com' && host !== 'www.xbox.com' && host !== 'xbox.com') return;
-  var KEY='h4yz1n_v10_antiafk';
-  var ligado=false; try { ligado = localStorage.getItem(KEY)==='1'; } catch(e){}
-  var inicio = Date.now(), ultimoInput = Date.now(), pulsoAte = 0;
-  ['keydown','pointerdown','touchstart'].forEach(function(ev){
-    window.addEventListener(ev,function(){ ultimoInput=Date.now(); },{passive:true});
-  });
-  // Controle fisico: qualquer botao ou analogico fora da zona morta = input.
-  // O pulso do anti-AFK usa 0.18 (< 0.25), entao ele nao se conta como input.
-  setInterval(function(){
-    try {
-      var ps = navigator.getGamepads ? navigator.getGamepads() : [];
-      for (var i=0;i<ps.length;i++){
-        var p=ps[i]; if(!p || !p.connected) continue;
-        for (var a=0;a<p.axes.length;a++) if (Math.abs(p.axes[a])>0.25){ ultimoInput=Date.now(); return; }
-        for (var b=0;b<p.buttons.length;b++) if (p.buttons[b] && (p.buttons[b].pressed || p.buttons[b].value>0.3)){ ultimoInput=Date.now(); return; }
-      }
-    } catch(e){}
-  },500);
-  // Pulso anti-AFK: empurra o analogico direito 0.18 por 350ms na leitura do
-  // getGamepads, que e por onde o xCloud recebe o controle. So mexe se ja
-  // existe um controle conectado (nao inventa controle fantasma).
-  try {
-    var prevGetGamepads = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : null;
-    if (prevGetGamepads && !navigator.getGamepads._h4yz1nV101){
-      var patched = function(){
-        var list = prevGetGamepads() || [];
-        if (Date.now() > pulsoAte) return list;
-        var out = [];
-        for (var i=0;i<list.length;i++){
-          var p=list[i];
-          if (p && p.connected && p.axes && p.axes.length>2){
-            var axes=p.axes.slice(); axes[2]=Math.max(-1,Math.min(1,axes[2]+0.18));
-            var clone={id:p.id,index:p.index,connected:true,timestamp:performance.now(),
-              mapping:p.mapping||'standard',axes:axes,buttons:p.buttons,
-              hapticActuators:p.hapticActuators||[],vibrationActuator:p.vibrationActuator||null};
-            out.push(clone);
-          } else out.push(p);
-        }
-        return out;
-      };
-      patched._h4yz1nV101 = true;
-      navigator.getGamepads = patched;
-    }
-  } catch(e){}
-  function fmt(ms){ var s=Math.floor(ms/1000); return Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m '+(s%60)+'s'; }
+  if (window.__H4YZ1N_V102__) return; window.__H4YZ1N_V102__ = true;
+  if (!/(^|\.)xbox\.com$/.test(location.hostname)) return;
+  var inicio = Date.now();
+  function fmt(ms){ var s=Math.floor(ms/1000);
+    return Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m '+(s%60)+'s'; }
   function painel(){
-    if (!document.body) return;
-    var atual=document.getElementById('h4yz1n-v10');
-    if (atual && atual.isConnected) return;
-    var d=document.createElement('div'); d.id='h4yz1n-v10';
-    d.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483647;width:230px;'+
-      'background:rgba(5,10,18,.92);border:1px solid #00ff88;border-radius:16px;color:#eafff3;'+
-      'font:13px system-ui;padding:12px;box-shadow:0 0 24px rgba(0,255,136,.35);backdrop-filter:blur(8px)';
-    d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center">'+
-      '<b style="color:#00ff88">H4YZ1N v10.1</b><button id="h4x" style="background:none;border:0;color:#fff;font-size:16px">✕</button></div>'+
-      '<div id="h4sessao" style="opacity:.85;margin:6px 0">Tempo aberto: 0s</div>'+
-      '<button id="h4afk" style="width:100%;padding:10px;border:0;border-radius:10px;background:#00ff88;color:#03130a;font-weight:700"></button>'+
-      '<div style="opacity:.7;font-size:11px;margin-top:6px">Anti-AFK: parado 4 min (controle, teclado e toque contam), mexe o analógico direito de leve e clica em reconectar se a sessão cair. Precisa de controle conectado.</div>';
-    document.body.appendChild(d);
-    var mini=document.createElement('button'); mini.id='h4yz1n-v10-mini'; mini.textContent='H4';
-    mini.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483647;width:44px;height:44px;'+
-      'border-radius:50%;border:1px solid #00ff88;background:rgba(5,10,18,.92);color:#00ff88;'+
-      'font:700 13px system-ui;display:none;box-shadow:0 0 18px rgba(0,255,136,.35)';
-    document.body.appendChild(mini);
-    var btn=d.querySelector('#h4afk');
-    function rotulo(){ btn.textContent = ligado ? 'ANTI-AFK: LIGADO' : 'ANTI-AFK: DESLIGADO';
-      btn.style.background = ligado ? '#00ff88' : '#233'; btn.style.color = ligado ? '#03130a' : '#fff'; }
-    rotulo();
-    btn.onclick=function(){ ligado=!ligado; try{localStorage.setItem(KEY, ligado?'1':'0');}catch(e){} rotulo(); };
-    d.querySelector('#h4x').onclick=function(){ d.style.display='none'; mini.style.display='block'; };
-    mini.onclick=function(){ d.style.display='block'; mini.style.display='none'; };
-    setInterval(function(){ var el=document.getElementById('h4sessao');
-      if(el) el.textContent='Tempo aberto: '+fmt(Date.now()-inicio); },1000);
+    if (!document.body || document.getElementById('h4yz1n-v102')) return;
+    var d=document.createElement('div'); d.id='h4yz1n-v102';
+    d.style.cssText='position:fixed;right:max(10px,env(safe-area-inset-right));'+
+      'bottom:max(10px,env(safe-area-inset-bottom));z-index:2147483647;'+
+      'width:min(240px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;'+
+      'background:rgba(5,10,18,.94);border:1px solid #00ff88;border-radius:16px;color:#eafff3;'+
+      'font:13px/1.45 system-ui,-apple-system,sans-serif;padding:12px;box-sizing:border-box;'+
+      'box-shadow:0 8px 32px rgba(0,0,0,.55),0 0 18px rgba(0,255,136,.25);backdrop-filter:blur(10px)';
+    d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'+
+      '<b style="color:#00ff88;letter-spacing:.4px">H4YZ1N Better Cloud</b>'+
+      '<button id="h4min" aria-label="Minimizar" style="background:rgba(255,255,255,.08);border:0;'+
+      'color:#fff;width:30px;height:30px;border-radius:9px;font-size:15px;flex:0 0 auto">–</button></div>'+
+      '<div id="h4sessao" style="opacity:.88;margin-top:6px">Sessão: 0s</div>'+
+      '<div id="h4pad" style="opacity:.88">Controle: procurando…</div>';
+    var mini=document.createElement('button'); mini.id='h4yz1n-v102-mini'; mini.textContent='H4';
+    mini.style.cssText='position:fixed;right:max(10px,env(safe-area-inset-right));'+
+      'bottom:max(10px,env(safe-area-inset-bottom));z-index:2147483647;width:46px;height:46px;'+
+      'border-radius:50%;border:1px solid #00ff88;background:rgba(5,10,18,.94);color:#00ff88;'+
+      'font:700 14px system-ui;display:none;box-shadow:0 4px 18px rgba(0,0,0,.5)';
+    document.body.appendChild(d); document.body.appendChild(mini);
+    d.querySelector('#h4min').onclick=function(){ d.style.display='none'; mini.style.display='block'; };
+    mini.onclick=function(){ mini.style.display='none'; d.style.display='block'; };
+    setInterval(function(){
+      var el=document.getElementById('h4sessao');
+      if(el) el.textContent='Sessão: '+fmt(Date.now()-inicio);
+      var p=document.getElementById('h4pad');
+      if(p){ var pads=navigator.getGamepads?navigator.getGamepads():[];
+        var nome=null; for(var i=0;i<pads.length;i++){ if(pads[i]&&pads[i].connected){ nome=pads[i].id; break; } }
+        p.textContent='Controle: '+(nome?('conectado ✓'):'procurando…'); }
+    },1000);
   }
   setInterval(painel,1500); painel();
-  // Anti-AFK + reconexão automática
-  setInterval(function(){
-    if (!ligado) return;
-    // reconectar: procura botão de reconectar/continuar na tela
-    var botoes=document.querySelectorAll('button,[role="button"]');
-    for (var i=0;i<botoes.length;i++){
-      var t=(botoes[i].textContent||'').toLowerCase();
-      if (t.indexOf('reconectar')>-1 || t.indexOf('reconnect')>-1 || t.indexOf('continuar jogando')>-1){
-        botoes[i].click(); ultimoInput=Date.now(); return;
-      }
-    }
-    // parado há 4 min e com stream na tela: pulso no analógico direito
-    if (Date.now()-ultimoInput > 4*60*1000){
-      var video=document.querySelector('video');
-      if (video && !video.paused) pulsoAte = Date.now()+350;
-      ultimoInput=Date.now();
-    }
-  },10000);
 })();
