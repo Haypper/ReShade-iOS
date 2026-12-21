@@ -4117,44 +4117,49 @@ main();
 })();
 // ==================== FIM H4YZ1N PLATAFORMA — ABA NO PAINEL ====================
 
-// ==================== H4YZ1N v10.2 — PAINEL (sem anti-AFK) ====================
+// ==================== H4YZ1N v10.3 — FULLSCREEN + PAINEIS ORGANIZADOS ====================
 (function(){
-  if (window.__H4YZ1N_V102__) return; window.__H4YZ1N_V102__ = true;
+  if (window.__H4YZ1N_V103__) return; window.__H4YZ1N_V103__ = true;
   if (!/(^|\.)xbox\.com$/.test(location.hostname)) return;
-  var inicio = Date.now();
-  function fmt(ms){ var s=Math.floor(ms/1000);
-    return Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m '+(s%60)+'s'; }
-  function painel(){
-    if (!document.body || document.getElementById('h4yz1n-v102')) return;
-    var d=document.createElement('div'); d.id='h4yz1n-v102';
-    d.style.cssText='position:fixed;right:max(10px,env(safe-area-inset-right));'+
-      'bottom:max(10px,env(safe-area-inset-bottom));z-index:2147483647;'+
-      'width:min(240px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;'+
-      'background:rgba(5,10,18,.94);border:1px solid #00ff88;border-radius:16px;color:#eafff3;'+
-      'font:13px/1.45 system-ui,-apple-system,sans-serif;padding:12px;box-sizing:border-box;'+
-      'box-shadow:0 8px 32px rgba(0,0,0,.55),0 0 18px rgba(0,255,136,.25);backdrop-filter:blur(10px)';
-    d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'+
-      '<b style="color:#00ff88;letter-spacing:.4px">H4YZ1N Better Cloud</b>'+
-      '<button id="h4min" aria-label="Minimizar" style="background:rgba(255,255,255,.08);border:0;'+
-      'color:#fff;width:30px;height:30px;border-radius:9px;font-size:15px;flex:0 0 auto">–</button></div>'+
-      '<div id="h4sessao" style="opacity:.88;margin-top:6px">Sessão: 0s</div>'+
-      '<div id="h4pad" style="opacity:.88">Controle: procurando…</div>';
-    var mini=document.createElement('button'); mini.id='h4yz1n-v102-mini'; mini.textContent='H4';
-    mini.style.cssText='position:fixed;right:max(10px,env(safe-area-inset-right));'+
-      'bottom:max(10px,env(safe-area-inset-bottom));z-index:2147483647;width:46px;height:46px;'+
-      'border-radius:50%;border:1px solid #00ff88;background:rgba(5,10,18,.94);color:#00ff88;'+
-      'font:700 14px system-ui;display:none;box-shadow:0 4px 18px rgba(0,0,0,.5)';
-    document.body.appendChild(d); document.body.appendChild(mini);
-    d.querySelector('#h4min').onclick=function(){ d.style.display='none'; mini.style.display='block'; };
-    mini.onclick=function(){ mini.style.display='none'; d.style.display='block'; };
-    setInterval(function(){
-      var el=document.getElementById('h4sessao');
-      if(el) el.textContent='Sessão: '+fmt(Date.now()-inicio);
-      var p=document.getElementById('h4pad');
-      if(p){ var pads=navigator.getGamepads?navigator.getGamepads():[];
-        var nome=null; for(var i=0;i<pads.length;i++){ if(pads[i]&&pads[i].connected){ nome=pads[i].id; break; } }
-        p.textContent='Controle: '+(nome?('conectado ✓'):'procurando…'); }
-    },1000);
+  var css = document.createElement('style'); css.id='h4yz1n-v103-css';
+  css.textContent = [
+    'html,body{margin:0!important;padding:0!important;width:100%!important;height:100dvh!important;overflow:hidden!important;background:#000!important}',
+    'video{width:100vw!important;height:100dvh!important;max-width:100vw!important;max-height:100dvh!important;object-fit:cover!important;background:#000!important}',
+    '#bx-unified-panel{top:max(8px,env(safe-area-inset-top))!important;right:max(8px,env(safe-area-inset-right))!important;',
+    'left:auto!important;width:min(430px,calc(100vw - 16px))!important;max-height:calc(100dvh - 16px)!important;',
+    'border-radius:18px!important;font-size:13px!important}',
+    '#bx-tabs{display:grid!important;grid-template-columns:repeat(3,1fr)!important;gap:6px!important;padding:8px!important}',
+    '.bx-tab{padding:9px 4px!important;font-size:11px!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;border-radius:10px!important}',
+    '.bx-tab-content{overflow-y:auto!important;max-height:calc(100dvh - 190px)!important;padding:10px!important;-webkit-overflow-scrolling:touch!important}',
+    '#bx-toggle-btn{top:auto!important;right:max(12px,env(safe-area-inset-right))!important;bottom:max(12px,env(safe-area-inset-bottom))!important;width:52px!important;height:52px!important}',
+    '#h4yz1n-v102,#h4yz1n-v102-mini{display:none!important}'
+  ].join('');
+  (document.head||document.documentElement).appendChild(css);
+  // viewport tela cheia
+  var meta=document.querySelector('meta[name="viewport"]');
+  if(!meta){ meta=document.createElement('meta'); meta.name='viewport'; document.head.appendChild(meta); }
+  meta.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover';
+  var minimizado=false;
+  function organizar(){
+    var p=document.getElementById('bx-unified-panel');
+    var btn=document.getElementById('bx-toggle-btn');
+    if(!p) return;
+    // status do controle dentro do painel principal (sem painel duplicado)
+    if(!document.getElementById('h4-status')){
+      var s=document.createElement('div'); s.id='h4-status';
+      s.style.cssText='padding:7px 12px;font-size:12px;color:#9fe8c0;border-top:1px solid rgba(0,255,140,.25)';
+      s.textContent='Controle: procurando…';
+      p.appendChild(s);
+    }
+    var pads=navigator.getGamepads?navigator.getGamepads():[]; var ok=false;
+    for(var i=0;i<pads.length;i++){ if(pads[i]&&pads[i].connected){ ok=true; break; } }
+    document.getElementById('h4-status').textContent =
+      ok ? 'Controle: conectado ✓' : 'Controle: procurando… (conecta o Bluetooth e aperta um botão)';
+    // comeca minimizado: so o botao redondo, painel abre no toque
+    if(!minimizado && btn){
+      minimizado=true;
+      p.style.display='none'; btn.style.display='block';
+    }
   }
-  setInterval(painel,1500); painel();
+  setInterval(organizar,1000); organizar();
 })();

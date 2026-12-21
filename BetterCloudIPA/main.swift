@@ -129,6 +129,7 @@ struct WebXbox: UIViewRepresentable {
 }
 
 struct Tela: View {
- var body: some View { WebXbox().ignoresSafeArea() }
+ @Environment(\.scenePhase) var fase
+ var body: some View { WebXbox().ignoresSafeArea().statusBar(hidden: true).persistentSystemOverlays(.hidden) }
 }
 @main struct AppBC: App { var body: some Scene { WindowGroup { Tela() } } }
