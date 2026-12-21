@@ -1748,7 +1748,7 @@ main();
 
     var style = document.createElement('style');
     style.textContent = [
-      '#bx-unified-panel { position:fixed; top:60px; right:12px; width:380px; max-width:calc(100vw - 24px); max-height:88vh; z-index:9999999; background:rgba(6,12,14,0.92); background-image:linear-gradient(rgba(0,255,140,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0,255,140,0.03) 1px, transparent 1px), repeating-linear-gradient(0deg, rgba(0,0,0,0.12) 0 1px, transparent 1px 3px); background-size:24px 24px, 24px 24px, 100% 3px; border:1px solid rgba(0,255,140,0.45); border-radius:12px; box-shadow:0 0 0 1px rgba(0,229,255,0.15), 0 0 28px rgba(0,255,140,0.22), 0 16px 50px rgba(0,0,0,0.85); font-family:ui-monospace, Menlo, Consolas, "JetBrains Mono", monospace; color:#c8f5dd; display:flex; flex-direction:column; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); box-sizing:border-box; overflow:hidden; }',
+      '#bx-unified-panel { position:fixed; top:8px; right:8px; width:min(360px,calc(100vw - 16px)); max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); z-index:9999999; background:rgba(6,12,14,0.92); background-image:linear-gradient(rgba(0,255,140,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0,255,140,0.03) 1px, transparent 1px), repeating-linear-gradient(0deg, rgba(0,0,0,0.12) 0 1px, transparent 1px 3px); background-size:24px 24px, 24px 24px, 100% 3px; border:1px solid rgba(0,255,140,0.45); border-radius:12px; box-shadow:0 0 0 1px rgba(0,229,255,0.15), 0 0 28px rgba(0,255,140,0.22), 0 16px 50px rgba(0,0,0,0.85); font-family:ui-monospace, Menlo, Consolas, "JetBrains Mono", monospace; color:#c8f5dd; display:none; flex-direction:column; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); box-sizing:border-box; overflow:hidden; }',
       '#bx-unified-panel * { box-sizing:border-box; }',
       '#bx-unified-panel button, #bx-unified-panel select, #bx-unified-panel input { font-family:ui-monospace, Menlo, Consolas, monospace; }',
       '#bx-unified-header { padding:10px 14px; background:rgba(0,20,14,0.85); color:#00ff8c; font-weight:900; font-size:13px; letter-spacing:1px; border-bottom:1px solid rgba(0,255,140,0.35); border-radius:12px 12px 0 0; cursor:move; display:flex; justify-content:space-between; align-items:center; touch-action:none; text-shadow:0 0 10px rgba(0,255,140,0.7); }',
@@ -1758,7 +1758,7 @@ main();
       '#bx-tabs { display:flex; gap:4px; padding:8px 10px; background:rgba(4,10,12,0.9); border-bottom:1px solid rgba(0,255,140,0.25); flex-wrap:wrap; }',
       '.bx-tab { padding:7px 6px; border-radius:6px; background:rgba(0,255,140,0.06); border:1px solid rgba(0,255,140,0.22); color:#8fd8b0; font-size:10px; font-weight:700; letter-spacing:0.5px; cursor:pointer; flex:1 1 30%; min-width:0; max-width:100%; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }',
       '.bx-tab.active { background:#00ff8c; color:#00140a; border-color:#00ff8c; box-shadow:0 0 12px rgba(0,255,140,0.6); }',
-      '.bx-tab-content { display:none; padding:12px; overflow-y:auto; overflow-x:hidden; flex:1; max-height:62vh; min-width:0; word-break:break-word; scrollbar-width:thin; scrollbar-color:#00ff8c transparent; }',
+      '.bx-tab-content { display:none; padding:12px; overflow-y:auto; overflow-x:hidden; flex:1; min-height:0; max-height:none; min-width:0; word-break:break-word; scrollbar-width:thin; scrollbar-color:#00ff8c transparent; }',
       '.bx-tab-content.active { display:block; }',
       '.bx-tab-content::-webkit-scrollbar { width:5px; }',
       '.bx-tab-content::-webkit-scrollbar-thumb { background:#00ff8c; border-radius:3px; }',
@@ -1778,7 +1778,7 @@ main();
       '.gta-phone { font-size:10px; color:#00e5ff; }',
       '#bx-status { padding:9px 14px; font-size:11px; background:rgba(4,10,12,0.9); border-top:1px solid rgba(0,255,140,0.25); color:#00e5ff; border-radius:0; }',
       '#bx-credits { padding:10px 14px; font-size:11px; text-align:center; background:rgba(4,10,12,0.9); border-top:1px solid rgba(0,255,140,0.25); color:#8fd8b0; border-radius:0 0 12px 12px; }',
-      '#bx-toggle-btn { position:fixed; top:18px; right:18px; z-index:9999998; background:rgba(6,16,20,0.9); border:2px solid #00ff8c; border-radius:50%; width:56px; height:56px; padding:0; overflow:hidden; cursor:pointer; box-shadow:0 0 16px rgba(0,255,140,0.65), 0 6px 20px rgba(0,0,0,0.6); display:none; }',
+      '#bx-toggle-btn { position:fixed; top:10px; right:10px; z-index:9999998; background:rgba(6,16,20,0.9); border:2px solid #00ff8c; border-radius:50%; width:48px; height:48px; padding:0; overflow:hidden; cursor:pointer; box-shadow:0 0 16px rgba(0,255,140,0.65), 0 6px 20px rgba(0,0,0,0.6); display:block; }',
       '#bx-toggle-btn img { width:100%; height:100%; border-radius:50%; object-fit:cover; display:block; }',
       '#bx-toggle-btn .bx-toggle-fallback { display:flex; align-items:center; justify-content:center; width:100%; height:100%; color:#00ff8c; font-weight:900; font-size:16px; }'
     ].join('\n');
@@ -1787,7 +1787,7 @@ main();
     var panel = document.createElement('div');
     panel.id = 'bx-unified-panel';
     panel.innerHTML =
-      '<div id="bx-unified-header"><span class="bx-header-brand"><img id="bx-logo" src="' + H4YZ1N_LOGO + '" alt="H4YZ1N" onerror="this.style.display=\'none\'"><span>H4YZ1N-BETTER CLOUD <span class="bx-ver">v9.8</span></span></span><div><span id="bx-min" style="cursor:pointer; margin-right:10px;">—</span><span id="bx-close" style="cursor:pointer">✕</span></div></div>' +
+      '<div id="bx-unified-header"><span class="bx-header-brand"><img id="bx-logo" src="' + H4YZ1N_LOGO + '" alt="H4YZ1N" onerror="this.style.display=\'none\'"><span>H4YZ1N-BETTER CLOUD <span class="bx-ver">v10.3.1</span></span></span><div><span id="bx-min" style="cursor:pointer; margin-right:10px;">—</span><span id="bx-close" style="cursor:pointer">✕</span></div></div>' +
       '<div id="bx-tabs">' +
         '<div class="bx-tab active" data-tab="geral">GERAL</div>' +
         '<div class="bx-tab" data-tab="lowlag">BAIXO LAG ⚡</div>' +
@@ -1859,6 +1859,7 @@ main();
         '<button id="btn-xpad-reset-keys" style="width:100%; padding:10px; background:#222; color:#eee; border:1px solid #333; border-radius:10px; font-weight:800; margin-top:4px; cursor:pointer;">↩ RESTAURAR TECLAS PADRÃO</button>' +
         '<div id="xpad-status" style="font-size:10px; color:#666; padding:6px;">XPAD: aguardando stream…</div>' +
       '</div>' +
+      '<div id="bx-controle-status" style="padding:7px 14px;font-size:11px;background:rgba(4,10,12,0.9);border-top:1px solid rgba(0,255,140,0.25);color:#8fd8b0;">Controle: aguardando…</div>' +
       '<div id="bx-status">Unificado pronto - H4YZ1N-Better Cloud + Remote Play</div>' +
       '<div id="bx-credits">© 2026 <b style="color:#00ff88;">H4YZ1N-Better Cloud</b> • por <b>H4YZ1N</b> — <a href="https://www.instagram.com/xzfelipezs" target="_blank" style="color:#00ccff; font-weight:800; text-decoration:none;">📸 @xzfelipezs</a><br><span style="font-size:10px; color:#666;">Todos os direitos reservados • Base: H4YZ1N-Better</span></div>';
     document.body.appendChild(panel);
@@ -2149,6 +2150,7 @@ main();
     panel.querySelector('#bx-close').onclick = function () { panel.style.display = 'none'; toggleBtn.style.display = 'block'; };
     panel.querySelector('#bx-min').onclick = function () { panel.style.display = 'none'; toggleBtn.style.display = 'block'; };
     toggleBtn.onclick = function () { panel.style.display = 'flex'; toggleBtn.style.display = 'none'; };
+    setInterval(function () { try { var el = panel.querySelector('#bx-controle-status'); if (!el || panel.style.display === 'none') return; var gps = navigator.getGamepads ? navigator.getGamepads() : []; var gp = null; for (var i = 0; i < gps.length; i++) { if (gps[i] && gps[i].connected) { gp = gps[i]; break; } } el.textContent = gp ? ('Controle: conectado \u2713 ' + String(gp.id || '').slice(0, 32)) : 'Controle: nao conectado (conecta o Bluetooth antes de abrir)'; } catch (e) {} }, 1000);
 
     // Auto-apply quando o stream nasce (video OU canvas) + ao trocar de modo
     var _dlssObsT = null;
@@ -2177,7 +2179,7 @@ main();
   }
 
   // v9.8.2: painel imediato + retry (Safari iOS / play.xbox.com)
-  [0, 500, 1500, 3000, 6000, 10000].forEach(function (ms) { setTimeout(function () { try { initUnifiedPanel(); var pn = document.getElementById('bx-unified-panel'); if (pn) pn.style.display = 'flex'; } catch (e) { console.error('[H4YZ1N] painel', e); } }, ms); });
+  [0, 500, 1500, 3000, 6000, 10000].forEach(function (ms) { setTimeout(function () { try { initUnifiedPanel(); } catch (e) { console.error('[H4YZ1N] painel', e); } }, ms); }); // v10.3.1: nasce minimizado no botao, retry nao reabre
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { initUnifiedPanel(); });
 
   var lastUrl = location.href;
