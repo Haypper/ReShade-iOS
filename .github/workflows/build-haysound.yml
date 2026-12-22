@@ -1,0 +1,26 @@
+name: Build HaySound IPA
+on:
+  push:
+    paths: ['HaySound/**', '.github/workflows/build-haysound.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar IPA sem assinatura
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p Payload/HaySound.app
+          swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0 -O \
+            -framework SwiftUI -framework AVFoundation \
+            -o Payload/HaySound.app/HaySound HaySound/main.swift
+          cp HaySound/Info.plist Payload/HaySound.app/Info.plist
+          cp HaySound/AppIcon*.png Payload/HaySound.app/
+          printf 'APPL????' > Payload/HaySound.app/PkgInfo
+          zip -r HaySound-unsigned.ipa Payload
+          ls -lh HaySound-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HaySound-IPA
+          path: HaySound-unsigned.ipa
