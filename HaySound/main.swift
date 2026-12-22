@@ -92,19 +92,6 @@ final class Player: NSObject, ObservableObject {
   ]
   if m.duracao > 0 { info[MPMediaItemPropertyPlaybackDuration] = Double(m.duracao) }
   MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-  let local = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-   .appendingPathComponent("\(m.id).m4a")
-  if FileManager.default.fileExists(atPath: local.path) {
-   avLocal = AVPlayer(url: local); avLocal?.play()
-   timer?.invalidate()
-   timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-    guard let self, let av = self.avLocal, let item = av.currentItem else { return }
-    let dur = item.duration.seconds
-    if dur.isFinite && dur > 0 { self.progresso = av.currentTime().seconds / dur }
-   }
-   return
-  }
-  avLocal = nil
   let slug = m.titulo
    .folding(options: .diacriticInsensitive, locale: .current)
    .components(separatedBy: CharacterSet.alphanumerics.inverted)
@@ -178,8 +165,6 @@ struct Tela: View {
  @State var criandoPlaylist = false
  @State var timerMinutos = 0
  @State var timerTask: Task<Void, Never>? = nil
- @State var baixadas: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "haysound_offline") ?? [])
- @State var baixando: Set<String> = []
  var lista: [Musica] {
   var base = musicas
   if let pid = playlistSelecionada,
@@ -300,11 +285,6 @@ struct Tela: View {
       } label: {
        Image(systemName: "text.badge.plus").foregroundStyle(.white)
       }
-      Button { Task { await baixar(m) } } label: {
-       Image(systemName: baixadas.contains(m.id) ? "arrow.down.circle.fill"
-             : (baixando.contains(m.id) ? "hourglass" : "arrow.down.circle"))
-        .foregroundStyle(baixadas.contains(m.id) ? .green : .white)
-      }.buttonStyle(.plain)
       Button { player.tocar(m) } label: {
        Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.white)
       }.buttonStyle(.plain)
@@ -377,31 +357,6 @@ struct Tela: View {
    timerMinutos = 0
   }
  }
- func baixar(_ m: Musica) async {
-  guard !baixadas.contains(m.id), !baixando.contains(m.id) else { return }
-  baixando.insert(m.id); defer { baixando.remove(m.id) }
-  for base in instancias {
-   guard let url = URL(string: "\(base)/streams/\(m.id)"),
-         let (dados, _) = try? await URLSession.shared.data(from: url),
-         let obj = try? JSONSerialization.jsonObject(with: dados) as? [String: Any],
-         let audios = obj["audioStreams"] as? [[String: Any]],
-         let melhor = audios.sorted(by: {
-          (($0["bitrate"] as? Int) ?? 0) > (($1["bitrate"] as? Int) ?? 0)
-         }).first,
-         let s = melhor["url"] as? String, let u = URL(string: s),
-         let (arquivo, _) = try? await URLSession.shared.download(from: u)
-   else { continue }
-   let destino = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent("\(m.id).m4a")
-   try? FileManager.default.removeItem(at: destino)
-   if (try? FileManager.default.moveItem(at: arquivo, to: destino)) != nil {
-    baixadas.insert(m.id)
-    UserDefaults.standard.set(Array(baixadas), forKey: "haysound_offline")
-    return
-   }
-  }
-  player.erro = "Download bloqueado pela fonte agora. Tenta depois."
- }
  func pesquisar() async {
   let termo = busca.trimmingCharacters(in: .whitespaces)
   guard !termo.isEmpty,
@@ -471,7 +426,7 @@ struct DiscoVinil: View {
  }
 }
 
-// MARK: - Perfis estilo bolha, playlists, timer e offline
+// MARK: - Perfis estilo bolha, playlists, timer
 struct Perfil: Identifiable, Codable {
  var id: String = UUID().uuidString
  var nome: String
