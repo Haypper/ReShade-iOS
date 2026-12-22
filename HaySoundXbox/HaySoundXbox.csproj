@@ -55,6 +55,5 @@
  <ItemGroup>
   <PackageReference Include="Microsoft.NETCore.UniversalWindowsPlatform"><Version>6.2.14</Version></PackageReference>
  </ItemGroup>
- <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
  <Import Project="$(MSBuildExtensionsPath)\Microsoft\WindowsXaml\v$(VisualStudioVersion)\Microsoft.Windows.UI.Xaml.CSharp.targets"/>
 </Project>
