@@ -13,7 +13,7 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           mkdir -p Payload/HaySound.app
           swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0 -O \
-            -framework SwiftUI -framework AVFoundation -framework MediaPlayer \
+            -framework SwiftUI -framework AVFoundation -framework MediaPlayer -framework WebKit \
             -o Payload/HaySound.app/HaySound HaySound/main.swift
           ibtool --compile Payload/HaySound.app/LaunchScreen.storyboardc HaySound/LaunchScreen.storyboard
           cp HaySound/Info.plist Payload/HaySound.app/Info.plist
