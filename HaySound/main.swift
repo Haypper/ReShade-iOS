@@ -367,7 +367,6 @@ struct Tela: View {
   }
   }
  }
- }
  func definirTimer(_ minutos: Int) {
   timerMinutos = minutos
   timerTask?.cancel()
@@ -437,9 +436,6 @@ struct DiscoVinil: View {
  let girando: Bool
  @State private var angulo: Double = 0
  var body: some View {
-  if perfilAtual == nil {
-   TelaPerfis(perfis: $perfis) { perfil in perfilAtual = perfil }
-  } else {
   ZStack {
    ZStack {
    Circle().fill(Color.black)
