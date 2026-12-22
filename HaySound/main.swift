@@ -1,169 +1,93 @@
 import SwiftUI
+import WebKit
 import AVFoundation
 
-struct Musica: Identifiable, Codable {
- var id: Int { trackId }
- let trackId: Int
- let trackName: String
- let artistName: String
- let artworkUrl100: String?
- let previewUrl: String?
- let trackTimeMillis: Int?
-}
-struct Resposta: Codable { let results: [Musica] }
-
-enum Tema: String, CaseIterable {
- case liquidGlass = "Liquid Glass", neon = "Neon H4YZ1N", escuro = "Escuro", porDoSol = "Pôr do Sol"
- var cores: [Color] {
-  switch self {
-  case .liquidGlass: return [Color(red:0.55,green:0.8,blue:1), Color(red:0.75,green:0.6,blue:1), Color(red:0.5,green:1,blue:0.85)]
-  case .neon: return [Color.black, Color(red:0,green:0.25,blue:0.15), Color(red:0,green:0.1,blue:0.2)]
-  case .escuro: return [Color.black, Color(white:0.12)]
-  case .porDoSol: return [Color(red:0.9,green:0.35,blue:0.2), Color(red:0.45,green:0.15,blue:0.5)]
-  }
- }
- var vidro: Double { self == .liquidGlass ? 0.35 : 0.55 }
-}
-
-final class Player: ObservableObject {
- @Published var atual: Musica?
- @Published var tocando = false
- @Published var progresso: Double = 0
- private var av: AVPlayer?
- private var timer: Timer?
- func tocar(_ m: Musica) {
-  guard let s = m.previewUrl, let url = URL(string: s) else { return }
-  try? AVAudioSession.sharedInstance().setCategory(.playback)
+final class Navegador: NSObject, ObservableObject, WKNavigationDelegate {
+ let web: WKWebView
+ @Published var carregando = true
+ override init() {
+  let cfg = WKWebViewConfiguration()
+  cfg.allowsInlineMediaPlayback = true
+  cfg.allowsPictureInPictureMediaPlayback = true
+  cfg.mediaTypesRequiringUserActionForPlayback = []
+  let js = """
+  (function(){
+   var meta=document.createElement('meta');
+   meta.name='viewport';
+   meta.content='width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover';
+   document.head.appendChild(meta);
+   var st=document.createElement('style');
+   st.textContent='html,body{margin:0!important;padding:0!important;width:100%!important;min-height:100%!important}';
+   document.head.appendChild(st);
+   window.haysoundPip=function(){
+     var v=document.querySelector('video');
+     if(v && document.pictureInPictureEnabled && !document.pictureInPictureElement){
+       v.requestPictureInPicture().catch(function(){});
+       return 'pip';
+     }
+     return 'sem-video';
+   };
+  })();
+  """
+  cfg.userContentController.addUserScript(
+   WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+  web = WKWebView(frame: .zero, configuration: cfg)
+  super.init()
+  web.navigationDelegate = self
+  web.scrollView.contentInsetAdjustmentBehavior = .never
+  web.scrollView.bounces = false
+  web.isOpaque = false
+  web.backgroundColor = .black
+  web.scrollView.backgroundColor = .black
+  try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
   try? AVAudioSession.sharedInstance().setActive(true)
-  av = AVPlayer(url: url); av?.play()
-  atual = m; tocando = true; progresso = 0
-  timer?.invalidate()
-  timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-   guard let self, let av = self.av, let item = av.currentItem else { return }
-   let dur = item.duration.seconds
-   if dur.isFinite && dur > 0 { self.progresso = av.currentTime().seconds / dur }
-   if self.progresso >= 0.99 { self.tocando = false }
-  }
+  web.load(URLRequest(url: URL(string: "https://mtamusicas.com.br")!))
  }
- func pausarRetomar() {
-  guard let av else { return }
-  if tocando { av.pause() } else { av.play() }
-  tocando.toggle()
- }
- func buscar(_ fracao: Double) {
-  guard let av, let item = av.currentItem else { return }
-  let dur = item.duration.seconds
-  if dur.isFinite { av.seek(to: CMTime(seconds: dur * fracao, preferredTimescale: 600)) }
- }
+ func webView(_ w: WKWebView, didFinish n: WKNavigation!) { carregando = false }
+ func pip() { web.evaluateJavaScript("window.haysoundPip && window.haysoundPip()") }
+ func recarregar() { web.reload() }
+ func voltar() { if web.canGoBack { web.goBack() } }
 }
-
+struct WebView: UIViewRepresentable {
+ let nav: Navegador
+ func makeUIView(context: Context) -> WKWebView { nav.web }
+ func updateUIView(_ v: WKWebView, context: Context) {}
+}
 struct Tela: View {
- @StateObject var player = Player()
- @State var busca = "phonk"
- @State var musicas: [Musica] = []
- @State var favoritos: Set<Int> = Set(UserDefaults.standard.array(forKey: "haysound_fav") as? [Int] ?? [])
- @State var tema: Tema = Tema(rawValue: UserDefaults.standard.string(forKey: "haysound_tema") ?? "") ?? .liquidGlass
- @State var carregando = false
- @State var soFavoritos = false
-
- var lista: [Musica] { soFavoritos ? musicas.filter { favoritos.contains($0.trackId) } : musicas }
-
+ @StateObject var nav = Navegador()
+ @State var mostrarBarra = true
  var body: some View {
-  ZStack {
-   LinearGradient(colors: tema.cores, startPoint: .topLeading, endPoint: .bottomTrailing)
-    .ignoresSafeArea()
-   VStack(spacing: 10) {
-    HStack {
-     VStack(alignment: .leading, spacing: 2) {
-      Text("HaySound").font(.largeTitle.bold()).foregroundStyle(.white)
-      Text("© H4YZ1N · @XzFelipeZs").font(.caption).foregroundStyle(.white.opacity(0.85))
-     }
-     Spacer()
-     Menu {
-      ForEach(Tema.allCases, id: \.self) { t in
-       Button(t.rawValue) { tema = t; UserDefaults.standard.set(t.rawValue, forKey: "haysound_tema") }
-      }
-     } label: {
-      Label(tema.rawValue, systemImage: "paintpalette.fill")
-       .font(.caption.bold()).padding(9)
-       .background(.white.opacity(tema.vidro)).foregroundStyle(.white).cornerRadius(14)
-     }
-    }
-    HStack {
-     Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.8))
-     TextField("Buscar música ou artista", text: $busca)
-      .foregroundStyle(.white).autocorrectionDisabled()
-      .onSubmit { Task { await pesquisar() } }
-     Button("Buscar") { Task { await pesquisar() } }.bold().foregroundStyle(.white)
-    }
-    .padding(12).background(.white.opacity(tema.vidro)).cornerRadius(16)
-    HStack {
-     Toggle("Só favoritos", isOn: $soFavoritos).foregroundStyle(.white).font(.subheadline.bold())
-     Spacer()
-     if carregando { ProgressView().tint(.white) }
-    }
-    List(lista) { m in
-     HStack(spacing: 12) {
-      AsyncImage(url: URL(string: m.artworkUrl100 ?? "")) { img in
-       img.resizable().scaledToFill()
-      } placeholder: { Color.white.opacity(0.25) }
-      .frame(width: 52, height: 52).cornerRadius(12).clipped()
-      VStack(alignment: .leading, spacing: 2) {
-       Text(m.trackName).bold().foregroundStyle(.white).lineLimit(1)
-       Text(m.artistName).font(.caption).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-      }
-      Spacer()
-      Button {
-       if favoritos.contains(m.trackId) { favoritos.remove(m.trackId) } else { favoritos.insert(m.trackId) }
-       UserDefaults.standard.set(Array(favoritos), forKey: "haysound_fav")
-      } label: {
-       Image(systemName: favoritos.contains(m.trackId) ? "heart.fill" : "heart")
-        .foregroundStyle(favoritos.contains(m.trackId) ? .pink : .white)
-      }.buttonStyle(.plain)
-      Button { player.tocar(m) } label: {
-       Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.white)
-      }.buttonStyle(.plain)
-     }
-     .listRowBackground(Color.white.opacity(tema.vidro * 0.7))
-    }
-    .listStyle(.plain).scrollContentBackground(.hidden)
-    if let m = player.atual {
-     VStack(spacing: 6) {
-      HStack {
-       VStack(alignment: .leading, spacing: 1) {
-        Text(m.trackName).bold().foregroundStyle(.white).lineLimit(1)
-        Text(m.artistName).font(.caption).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-       }
-       Spacer()
-       Button { player.pausarRetomar() } label: {
-        Image(systemName: player.tocando ? "pause.circle.fill" : "play.circle.fill")
-         .font(.largeTitle).foregroundStyle(.white)
-       }
-      }
-      Slider(value: Binding(get: { player.progresso }, set: { player.buscar($0) }), in: 0...1)
-       .tint(.white)
-      Text("Prévia de 30s via catálogo iTunes · tema \(tema.rawValue)")
-       .font(.caption2).foregroundStyle(.white.opacity(0.75))
-     }
-     .padding(12).background(.white.opacity(tema.vidro)).cornerRadius(18)
+  ZStack(alignment: .bottomTrailing) {
+   Color.black.ignoresSafeArea()
+   WebView(nav: nav).ignoresSafeArea(.all)
+   if nav.carregando {
+    VStack(spacing: 10) {
+     ProgressView().tint(.green).scaleEffect(1.4)
+     Text("HaySound").font(.title.bold()).foregroundStyle(.white)
+     Text("© H4YZ1N · @XzFelipeZs").font(.caption).foregroundStyle(.white.opacity(0.8))
     }
    }
-   .padding()
+   if mostrarBarra {
+    HStack(spacing: 14) {
+     Button { nav.voltar() } label: { Image(systemName: "chevron.left") }
+     Button { nav.recarregar() } label: { Image(systemName: "arrow.clockwise") }
+     Button { nav.pip() } label: { Image(systemName: "pip.enter") }
+     Button { mostrarBarra = false } label: { Image(systemName: "eye.slash") }
+    }
+    .font(.headline).foregroundStyle(.white)
+    .padding(.horizontal, 16).padding(.vertical, 11)
+    .background(.ultraThinMaterial).cornerRadius(22)
+    .padding(.trailing, 14).padding(.bottom, 26)
+   } else {
+    Button { mostrarBarra = true } label: {
+     Image(systemName: "music.note").font(.headline).foregroundStyle(.white)
+      .padding(12).background(.ultraThinMaterial).clipShape(Circle())
+    }
+    .padding(.trailing, 14).padding(.bottom, 26)
+   }
   }
-  .task { await pesquisar() }
- }
-
- func pesquisar() async {
-  let termo = busca.trimmingCharacters(in: .whitespaces)
-  guard !termo.isEmpty,
-        let q = termo.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-        let url = URL(string: "https://itunes.apple.com/search?term=\(q)&media=music&entity=song&limit=50&country=BR")
-  else { return }
-  carregando = true; defer { carregando = false }
-  if let (dados, _) = try? await URLSession.shared.data(from: url),
-     let resp = try? JSONDecoder().decode(Resposta.self, from: dados) {
-   musicas = resp.results.filter { $0.previewUrl != nil }
-  }
+  .statusBarHidden(true)
+  .persistentSystemOverlays(.hidden)
  }
 }
 @main struct AppHaySound: App { var body: some Scene { WindowGroup { Tela() } } }
