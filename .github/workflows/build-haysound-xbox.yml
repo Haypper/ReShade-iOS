@@ -1,0 +1,32 @@
+name: Build HaySound Xbox
+on:
+  push:
+    paths: ['HaySoundXbox/**', '.github/workflows/build-haysound-xbox.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gerar certificado temporario
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=H4YZ1N" `
+            -KeyUsage DigitalSignature -FriendlyName "HaySoundXbox" `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          $senha = ConvertTo-SecureString -String "haysound" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath HaySoundXbox/HaySoundXbox_TemporaryKey.pfx -Password $senha
+          Export-Certificate -Cert $cert -FilePath HaySoundXbox.cer
+      - name: Compilar appx x64
+        shell: pwsh
+        run: |
+          $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
+          & $msbuild HaySoundXbox/HaySoundXbox.csproj /restore /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:PackageCertificatePassword=haysound
+          Get-ChildItem -Recurse -Include *.appx,*.appxbundle,*.cer | Select-Object FullName,Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HaySound-Xbox
+          path: |
+            HaySoundXbox/AppPackages/**/*.appx
+            HaySoundXbox.cer
