@@ -345,6 +345,7 @@ struct Tela: View {
    }
    Button("Cancelar", role: .cancel) { novaPlaylist = "" }
   }
+  }
  }
  func definirTimer(_ minutos: Int) {
   timerMinutos = minutos
@@ -467,9 +468,6 @@ struct BolhaPerfil: View {
  let perfil: Perfil
  var tamanho: CGFloat = 92
  var body: some View {
-  if perfilAtual == nil {
-   TelaPerfis(perfis: $perfis) { perfil in perfilAtual = perfil }
-  } else {
   ZStack {
    Circle().fill(LinearGradient(colors: perfil.cores,
     startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -488,9 +486,6 @@ struct TelaPerfis: View {
  @State private var nome = ""
  @State private var cor = 0
  var body: some View {
-  if perfilAtual == nil {
-   TelaPerfis(perfis: $perfis) { perfil in perfilAtual = perfil }
-  } else {
   ZStack {
    LinearGradient(colors: [Color(red:0.05,green:0.05,blue:0.12), .black],
     startPoint: .top, endPoint: .bottom).ignoresSafeArea()
