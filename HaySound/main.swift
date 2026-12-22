@@ -11,13 +11,14 @@ struct Musica: Identifiable {
  let duracao: Int
 }
 enum Tema: String, CaseIterable {
- case liquidGlass = "Liquid Glass", neon = "Neon H4YZ1N", escuro = "Escuro", porDoSol = "Pôr do Sol"
+ case liquidGlass = "Liquid Glass", neon = "Neon H4YZ1N", escuro = "Escuro", porDoSol = "Pôr do Sol", vinil = "Vinil"
  var cores: [Color] {
   switch self {
   case .liquidGlass: return [Color(red:0.35,green:0.65,blue:1), Color(red:0.6,green:0.4,blue:1), Color(red:0.2,green:0.9,blue:0.75)]
   case .neon: return [Color.black, Color(red:0,green:0.22,blue:0.13), Color(red:0,green:0.08,blue:0.18)]
   case .escuro: return [Color.black, Color(white:0.13)]
   case .porDoSol: return [Color(red:0.9,green:0.35,blue:0.2), Color(red:0.4,green:0.12,blue:0.5)]
+  case .vinil: return [Color(red:0.16,green:0.10,blue:0.06), Color(red:0.08,green:0.05,blue:0.04), Color.black]
   }
  }
  var vidro: Double { self == .liquidGlass ? 0.32 : 0.5 }
@@ -220,6 +221,9 @@ struct Tela: View {
     } else if player.atual != nil {
      VideoView(player: player).frame(width: 1, height: 1).opacity(0.01)
     }
+    if tema == .vinil, let m = player.atual {
+     DiscoVinil(capa: m.capa, girando: player.tocando)
+    }
     if let m = player.atual {
      VStack(spacing: 6) {
       HStack(spacing: 10) {
@@ -282,3 +286,43 @@ struct Tela: View {
  }
 }
 @main struct AppHaySound: App { var body: some Scene { WindowGroup { Tela() } } }
+
+struct DiscoVinil: View {
+ let capa: String
+ let girando: Bool
+ @State private var angulo: Double = 0
+ var body: some View {
+  ZStack {
+   ZStack {
+   Circle().fill(Color.black)
+    .frame(width: 230, height: 230)
+    .overlay(Circle().stroke(Color.white.opacity(0.14), lineWidth: 1).padding(14))
+    .overlay(Circle().stroke(Color.white.opacity(0.10), lineWidth: 1).padding(34))
+    .overlay(Circle().stroke(Color.white.opacity(0.08), lineWidth: 1).padding(54))
+    .shadow(color: .black.opacity(0.6), radius: 14, y: 8)
+   AsyncImage(url: URL(string: capa)) { img in img.resizable().scaledToFill() }
+    placeholder: { Color(red:0.75,green:0.15,blue:0.12) }
+    .frame(width: 92, height: 92).clipShape(Circle())
+   Circle().fill(Color.white).frame(width: 12, height: 12)
+   }
+   .rotationEffect(.degrees(angulo))
+   Capsule().fill(Color(white:0.82))
+    .frame(width: 8, height: 118)
+    .rotationEffect(.degrees(girando ? 24 : 6), anchor: .top)
+    .offset(x: 104, y: -62)
+   Circle().fill(Color(white:0.65)).frame(width: 30, height: 30)
+    .offset(x: 104, y: -118)
+  }
+  .onAppear { girar() }
+  .onChange(of: girando) { _ in girar() }
+ }
+ func girar() {
+  if girando {
+   withAnimation(.linear(duration: 3.2).repeatForever(autoreverses: false)) {
+    angulo += 360
+   }
+  } else {
+   withAnimation(.easeOut(duration: 0.6)) { }
+  }
+ }
+}
