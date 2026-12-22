@@ -76,7 +76,6 @@
    </Grid>
    <WebView x:Name="PlayerOculto" Width="1" Height="1" Opacity="0"
     HorizontalAlignment="Left" VerticalAlignment="Top"/>
-    AutoPlay="False"/>
   </Grid>
 
   <Grid x:Name="TelaPerfis" Background="#08081A">
