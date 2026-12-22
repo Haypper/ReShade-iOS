@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import MediaPlayer
+import WebKit
 
 struct Musica: Identifiable {
  let id: String
@@ -33,41 +34,40 @@ let instancias = [
  "https://pipedapi.kavin.rocks"
 ]
 
-final class Player: ObservableObject {
+final class Player: NSObject, ObservableObject, WKScriptMessageHandler {
  @Published var atual: Musica?
  @Published var tocando = false
  @Published var progresso: Double = 0
  @Published var erro = ""
- private var av: AVPlayer?
- private var timer: Timer?
- func tocar(_ m: Musica) async {
-  atual = m; erro = ""
-  for base in instancias {
-   guard let url = URL(string: "\(base)/streams/\(m.id)"),
-         let (dados, _) = try? await URLSession.shared.data(from: url),
-         let obj = try? JSONSerialization.jsonObject(with: dados) as? [String: Any]
-   else { continue }
-   var stream: String? = obj["hls"] as? String
-   if let audios = obj["audioStreams"] as? [[String: Any]], !audios.isEmpty {
-    let ordenados = audios.sorted {
-     (($0["bitrate"] as? Int) ?? 0) > (($1["bitrate"] as? Int) ?? 0)
-    }
-    if let melhor = ordenados.first(where: { (($0["mimeType"] as? String) ?? "").contains("mp4") })
-        ?? ordenados.first {
-     stream = melhor["url"] as? String
-    }
-   }
-   guard let s = stream, let u = URL(string: s) else { continue }
-   await MainActor.run { self.iniciar(u, m) }
-   return
-  }
-  await MainActor.run { self.erro = "Não consegui tocar agora. Tenta de novo." }
- }
- private func iniciar(_ url: URL, _ m: Musica) {
+ @Published var mostrarVideo = false
+ let web: WKWebView
+ override init() {
+  let cfg = WKWebViewConfiguration()
+  cfg.allowsInlineMediaPlayback = true
+  cfg.allowsPictureInPictureMediaPlayback = true
+  cfg.mediaTypesRequiringUserActionForPlayback = []
+  web = WKWebView(frame: .zero, configuration: cfg)
+  super.init()
+  cfg.userContentController.add(self, name: "haysound")
+  web.scrollView.isScrollEnabled = false
+  web.isOpaque = false
+  web.backgroundColor = .clear
   try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
   try? AVAudioSession.sharedInstance().setActive(true)
-  av = AVPlayer(url: url); av?.play()
-  tocando = true; progresso = 0
+ }
+ func userContentController(_ c: WKUserContentController, didReceive msg: WKScriptMessage) {
+  guard let d = msg.body as? [String: Any] else { return }
+  if let estado = d["estado"] as? Int { tocando = (estado == 1) }
+  if let atualT = d["tempo"] as? Double, let dur = d["duracao"] as? Double, dur > 0 {
+   progresso = atualT / dur
+  }
+  if let erroCod = d["erro"] as? Int, erroCod != 0 {
+   erro = "Essa música não deixou tocar. Tenta outra."
+   tocando = false
+  }
+ }
+ func tocar(_ m: Musica) {
+  atual = m; erro = ""; progresso = 0; tocando = true
   var info: [String: Any] = [
    MPMediaItemPropertyTitle: m.titulo,
    MPMediaItemPropertyArtist: m.artista,
@@ -75,27 +75,53 @@ final class Player: ObservableObject {
   ]
   if m.duracao > 0 { info[MPMediaItemPropertyPlaybackDuration] = Double(m.duracao) }
   MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-  timer?.invalidate()
-  timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-   guard let self, let av = self.av, let item = av.currentItem else { return }
-   let dur = item.duration.seconds
-   if dur.isFinite && dur > 0 { self.progresso = av.currentTime().seconds / dur }
+  let html = """
+  <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}
+  iframe{width:100vw;height:100vh;border:0}</style></head><body>
+  <div id="p"></div>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+  var player;
+  function onYouTubeIframeAPIReady(){
+   player=new YT.Player('p',{videoId:'\(m.id)',
+    playerVars:{autoplay:1,playsinline:1,controls:0,rel:0,modestbranding:1},
+    events:{
+     onReady:function(e){e.target.playVideo();},
+     onStateChange:function(e){
+      window.webkit.messageHandlers.haysound.postMessage({estado:e.data});
+     },
+     onError:function(e){
+      window.webkit.messageHandlers.haysound.postMessage({erro:e.data});
+     }
+    }});
+   setInterval(function(){
+    if(player && player.getDuration){
+     window.webkit.messageHandlers.haysound.postMessage(
+      {tempo:player.getCurrentTime(),duracao:player.getDuration()});
+    }
+   },500);
   }
+  function hsPlay(){if(player)player.playVideo();}
+  function hsPause(){if(player)player.pauseVideo();}
+  function hsSeek(f){if(player)player.seekTo(player.getDuration()*f,true);}
+  </script></body></html>
+  """
+  web.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
  }
  func pausarRetomar() {
-  guard let av else { return }
-  if tocando { av.pause() } else { av.play() }
+  web.evaluateJavaScript(tocando ? "hsPause()" : "hsPlay()")
   tocando.toggle()
  }
  func buscar(_ f: Double) {
-  guard let av, let item = av.currentItem else { return }
-  let dur = item.duration.seconds
-  if dur.isFinite && dur > 0 {
-   av.seek(to: CMTime(seconds: dur * f, preferredTimescale: 600))
-  }
+  web.evaluateJavaScript("hsSeek(\(f))")
  }
 }
-
+struct VideoView: UIViewRepresentable {
+ let player: Player
+ func makeUIView(context: Context) -> WKWebView { player.web }
+ func updateUIView(_ v: WKWebView, context: Context) {}
+}
 struct Tela: View {
  @StateObject var player = Player()
  @State var busca = "phonk"
@@ -164,13 +190,19 @@ struct Tela: View {
        Image(systemName: favoritos.contains(m.id) ? "heart.fill" : "heart")
         .foregroundStyle(favoritos.contains(m.id) ? .pink : .white)
       }.buttonStyle(.plain)
-      Button { Task { await player.tocar(m) } } label: {
+      Button { player.tocar(m) } label: {
        Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.white)
       }.buttonStyle(.plain)
      }
      .listRowBackground(Color.white.opacity(tema.vidro * 0.65))
     }
     .listStyle(.plain).scrollContentBackground(.hidden)
+    if player.atual != nil && player.mostrarVideo {
+     VideoView(player: player)
+      .frame(height: 200).cornerRadius(18).clipped()
+    } else if player.atual != nil {
+     VideoView(player: player).frame(width: 1, height: 1).opacity(0.01)
+    }
     if let m = player.atual {
      VStack(spacing: 6) {
       HStack(spacing: 10) {
@@ -182,6 +214,10 @@ struct Tela: View {
         Text(m.artista).font(.caption).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
        }
        Spacer()
+       Button { player.mostrarVideo.toggle() } label: {
+        Image(systemName: player.mostrarVideo ? "pip.exit" : "pip.enter")
+         .font(.title3).foregroundStyle(.white)
+       }
        Button { player.pausarRetomar() } label: {
         Image(systemName: player.tocando ? "pause.circle.fill" : "play.circle.fill")
          .font(.largeTitle).foregroundStyle(.white)
@@ -189,7 +225,7 @@ struct Tela: View {
       }
       Slider(value: Binding(get: { player.progresso }, set: { player.buscar($0) }), in: 0...1)
        .tint(.white)
-      Text("Música inteira · toca em segundo plano · tema \(tema.rawValue)")
+      Text("Música inteira · popup no botão PiP · tema \(tema.rawValue)")
        .font(.caption2).foregroundStyle(.white.opacity(0.8))
      }
      .padding(12).background(.white.opacity(tema.vidro)).cornerRadius(18)
