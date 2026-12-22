@@ -345,7 +345,6 @@ struct Tela: View {
    }
    Button("Cancelar", role: .cancel) { novaPlaylist = "" }
   }
-  }
  }
  func definirTimer(_ minutos: Int) {
   timerMinutos = minutos
