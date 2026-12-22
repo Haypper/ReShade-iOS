@@ -2,18 +2,55 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Background="#08081A">
- <Grid>
+ <Grid Margin="36,24">
   <Grid.RowDefinitions>
-   <RowDefinition Height="72"/>
+   <RowDefinition Height="Auto"/>
+   <RowDefinition Height="Auto"/>
    <RowDefinition Height="*"/>
+   <RowDefinition Height="Auto"/>
   </Grid.RowDefinitions>
-  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="28,0">
-   <TextBlock Text="HaySound" FontSize="34" FontWeight="Bold" Foreground="White"/>
-   <TextBlock Text="  © H4YZ1N · @XzFelipeZs" FontSize="15" Foreground="#B8B8D8"
-    VerticalAlignment="Bottom" Margin="0,0,0,7"/>
-   <Button x:Name="BtnVoltar" Content="Voltar" Margin="36,0,0,0" Click="Voltar_Click"/>
-   <Button x:Name="BtnRecarregar" Content="Recarregar" Margin="10,0,0,0" Click="Recarregar_Click"/>
+  <StackPanel Orientation="Horizontal">
+   <TextBlock Text="HaySound" FontSize="42" FontWeight="Bold" Foreground="White"/>
+   <TextBlock Text="  © H4YZ1N · @XzFelipeZs" FontSize="16" Foreground="#B8B8D8"
+    VerticalAlignment="Bottom" Margin="0,0,0,10"/>
   </StackPanel>
-  <WebView x:Name="Navegador" Grid.Row="1" Source="https://mtamusicas.com.br"/>
+  <Grid Grid.Row="1" Margin="0,16,0,14">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition Width="*"/>
+    <ColumnDefinition Width="Auto"/>
+   </Grid.ColumnDefinitions>
+   <TextBox x:Name="Busca" PlaceholderText="Buscar música..." FontSize="22"
+    KeyDown="Busca_KeyDown"/>
+   <Button Grid.Column="1" Content="Buscar" FontSize="20" Margin="12,0,0,0"
+    Padding="28,8" Click="Buscar_Click"/>
+  </Grid>
+  <ListView x:Name="Lista" Grid.Row="2" SelectionMode="Single"
+   ItemClick="Lista_ItemClick" IsItemClickEnabled="True">
+   <ListView.ItemTemplate>
+    <DataTemplate>
+     <StackPanel Orientation="Horizontal" Margin="0,6">
+      <Image Source="{Binding Thumbnail}" Width="112" Height="63" Stretch="UniformToFill"/>
+      <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+       <TextBlock Text="{Binding Title}" FontSize="21" Foreground="White"
+        TextWrapping="Wrap" MaxWidth="1200"/>
+       <TextBlock Text="{Binding Subtitle}" FontSize="16" Foreground="#B8B8D8"/>
+      </StackPanel>
+     </StackPanel>
+    </DataTemplate>
+   </ListView.ItemTemplate>
+  </ListView>
+  <Grid Grid.Row="3" Margin="0,14,0,0">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition Width="Auto"/>
+    <ColumnDefinition Width="*"/>
+   </Grid.ColumnDefinitions>
+   <Button x:Name="BtnPlayPause" Content="▶" FontSize="26" Width="76" Height="60"
+    Click="PlayPause_Click"/>
+   <TextBlock x:Name="Tocando" Grid.Column="1" Text="Escolhe uma música"
+    FontSize="20" Foreground="White" VerticalAlignment="Center" Margin="18,0,0,0"
+    TextWrapping="Wrap"/>
+  </Grid>
+  <WebView x:Name="PlayerOculto" Width="1" Height="1" Opacity="0"
+   HorizontalAlignment="Left" VerticalAlignment="Top"/>
  </Grid>
 </Page>

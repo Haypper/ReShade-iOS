@@ -3,7 +3,7 @@
  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
  IgnorableNamespaces="uap mp">
- <Identity Name="H4YZ1N.HaySoundXbox" Publisher="CN=H4YZ1N" Version="1.0.0.0"/>
+ <Identity Name="H4YZ1N.HaySoundXbox" Publisher="CN=H4YZ1N" Version="1.1.0.0"/>
  <mp:PhoneIdentity PhoneProductId="a1b2c3d4-1234-4abc-9def-1234567890ab" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
  <Properties>
   <DisplayName>HaySound</DisplayName>
