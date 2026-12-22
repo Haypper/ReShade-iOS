@@ -28,5 +28,5 @@ jobs:
         with:
           name: HaySound-Xbox
           path: |
-            HaySoundXbox/AppPackages/**/*.appx
+            HaySoundXbox/AppPackages/**
             HaySoundXbox.cer
