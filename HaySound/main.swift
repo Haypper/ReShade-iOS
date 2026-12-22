@@ -34,40 +34,55 @@ let instancias = [
  "https://pipedapi.kavin.rocks"
 ]
 
-final class Player: NSObject, ObservableObject, WKScriptMessageHandler {
+final class Player: NSObject, ObservableObject {
  @Published var atual: Musica?
  @Published var tocando = false
  @Published var progresso: Double = 0
  @Published var erro = ""
  @Published var mostrarVideo = false
  let web: WKWebView
+ private var timer: Timer?
+ private var inicio: Date?
+ private var acumulado: Double = 0
  override init() {
   let cfg = WKWebViewConfiguration()
   cfg.allowsInlineMediaPlayback = true
   cfg.allowsPictureInPictureMediaPlayback = true
   cfg.mediaTypesRequiringUserActionForPlayback = []
+  let js = """
+  (function(){
+   var st=document.createElement('style');
+   st.textContent='html,body{margin:0!important;padding:0!important;background:transparent!important;overflow:hidden!important}'
+    +'body>*{display:none!important}'
+    +'video,iframe{display:block!important;position:fixed!important;inset:0!important;width:100%!important;height:100%!important;z-index:99999!important}';
+   document.documentElement.appendChild(st);
+   function tocarTudo(){
+    document.querySelectorAll('video,audio').forEach(function(v){
+     v.style.display='block'; v.play().catch(function(){});
+    });
+    document.querySelectorAll('button').forEach(function(b){
+     var t=(b.textContent||'').toLowerCase();
+     if(t.indexOf('play')>=0||t.indexOf('tocar')>=0||t.indexOf('ouvir')>=0){b.click();}
+    });
+   }
+   setTimeout(tocarTudo,800);
+   setTimeout(tocarTudo,2000);
+   setTimeout(tocarTudo,4000);
+  })();
+  """
+  cfg.userContentController.addUserScript(
+   WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
   web = WKWebView(frame: .zero, configuration: cfg)
   super.init()
-  cfg.userContentController.add(self, name: "haysound")
   web.scrollView.isScrollEnabled = false
   web.isOpaque = false
   web.backgroundColor = .clear
   try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
   try? AVAudioSession.sharedInstance().setActive(true)
  }
- func userContentController(_ c: WKUserContentController, didReceive msg: WKScriptMessage) {
-  guard let d = msg.body as? [String: Any] else { return }
-  if let estado = d["estado"] as? Int { tocando = (estado == 1) }
-  if let atualT = d["tempo"] as? Double, let dur = d["duracao"] as? Double, dur > 0 {
-   progresso = atualT / dur
-  }
-  if let erroCod = d["erro"] as? Int, erroCod != 0 {
-   erro = "Essa música não deixou tocar. Tenta outra."
-   tocando = false
-  }
- }
  func tocar(_ m: Musica) {
-  atual = m; erro = ""; progresso = 0; tocando = true
+  atual = m; erro = ""; progresso = 0; acumulado = 0
+  inicio = Date(); tocando = true
   var info: [String: Any] = [
    MPMediaItemPropertyTitle: m.titulo,
    MPMediaItemPropertyArtist: m.artista,
@@ -75,46 +90,48 @@ final class Player: NSObject, ObservableObject, WKScriptMessageHandler {
   ]
   if m.duracao > 0 { info[MPMediaItemPropertyPlaybackDuration] = Double(m.duracao) }
   MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-  let html = """
-  <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-  <style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}
-  iframe{width:100vw;height:100vh;border:0}</style></head><body>
-  <div id="p"></div>
-  <script src="https://www.youtube.com/iframe_api"></script>
-  <script>
-  var player;
-  function onYouTubeIframeAPIReady(){
-   player=new YT.Player('p',{videoId:'\(m.id)',
-    playerVars:{autoplay:1,playsinline:1,controls:0,rel:0,modestbranding:1},
-    events:{
-     onReady:function(e){e.target.playVideo();},
-     onStateChange:function(e){
-      window.webkit.messageHandlers.haysound.postMessage({estado:e.data});
-     },
-     onError:function(e){
-      window.webkit.messageHandlers.haysound.postMessage({erro:e.data});
-     }
-    }});
-   setInterval(function(){
-    if(player && player.getDuration){
-     window.webkit.messageHandlers.haysound.postMessage(
-      {tempo:player.getCurrentTime(),duracao:player.getDuration()});
-    }
-   },500);
+  let slug = m.titulo
+   .folding(options: .diacriticInsensitive, locale: .current)
+   .components(separatedBy: CharacterSet.alphanumerics.inverted)
+   .filter { !$0.isEmpty }
+   .joined(separator: "_")
+  let url = "https://play.mtamusicas.com/\(slug)/\(m.id)"
+  if let u = URL(string: url) {
+   web.load(URLRequest(url: u))
   }
-  function hsPlay(){if(player)player.playVideo();}
-  function hsPause(){if(player)player.pauseVideo();}
-  function hsSeek(f){if(player)player.seekTo(player.getDuration()*f,true);}
-  </script></body></html>
-  """
-  web.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
+  timer?.invalidate()
+  timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+   guard let self, let m = self.atual, m.duracao > 0, self.tocando,
+         let inicio = self.inicio else { return }
+   let decorrido = self.acumulado + Date().timeIntervalSince(inicio)
+   self.progresso = min(decorrido / Double(m.duracao), 1)
+  }
  }
  func pausarRetomar() {
-  web.evaluateJavaScript(tocando ? "hsPause()" : "hsPlay()")
-  tocando.toggle()
+  if tocando {
+   web.evaluateJavaScript(
+    "document.querySelectorAll('video,audio').forEach(function(v){v.pause();});"
+    + "document.querySelectorAll('iframe').forEach(function(f){"
+    + "f.contentWindow.postMessage(JSON.stringify({event:'command',func:'pauseVideo',args:[]}),'*');});")
+   if let inicio { acumulado += Date().timeIntervalSince(inicio) }
+   tocando = false
+  } else {
+   web.evaluateJavaScript(
+    "document.querySelectorAll('video,audio').forEach(function(v){v.play().catch(function(){});});"
+    + "document.querySelectorAll('iframe').forEach(function(f){"
+    + "f.contentWindow.postMessage(JSON.stringify({event:'command',func:'playVideo',args:[]}),'*');});")
+   inicio = Date()
+   tocando = true
+  }
  }
  func buscar(_ f: Double) {
-  web.evaluateJavaScript("hsSeek(\(f))")
+  guard let m = atual, m.duracao > 0 else { return }
+  let alvo = Double(m.duracao) * f
+  acumulado = alvo; inicio = Date(); progresso = f
+  web.evaluateJavaScript(
+   "document.querySelectorAll('video,audio').forEach(function(v){v.currentTime=\(alvo);});"
+   + "document.querySelectorAll('iframe').forEach(function(fr){"
+   + "fr.contentWindow.postMessage(JSON.stringify({event:'command',func:'seekTo',args:[\(alvo),true]}),'*');});")
  }
 }
 struct VideoView: UIViewRepresentable {
