@@ -250,61 +250,6 @@ namespace HaySoundXbox {
    Tocando.Text = "Timer pra dormir: " + minutos + " minutos.";
   }
 
-  // ---------- Download offline ----------
-  private async void Baixar_Click(object sender, RoutedEventArgs e) {
-   if (selecionada == null) {
-    Tocando.Text = "Toca numa música primeiro pra selecionar.";
-    return;
-   }
-   Tocando.Text = "Baixando: " + selecionada.Title;
-   try {
-    var urlAudio = await UrlAudioPiped(selecionada.Id);
-    if (urlAudio == null) {
-     Tocando.Text = "A fonte recusou o download dessa música. Tenta outra.";
-     return;
-    }
-    using (var http = new HttpClient()) {
-     var bytes = await http.GetByteArrayAsync(urlAudio);
-     var arquivo = await ApplicationData.Current.LocalFolder.CreateFileAsync(
-      selecionada.Id + ".m4a", CreationCollisionOption.ReplaceExisting);
-     await FileIO.WriteBytesAsync(arquivo, bytes);
-    }
-    Tocando.Text = "Baixada pra ouvir offline: " + selecionada.Title;
-   } catch {
-    Tocando.Text = "Não consegui baixar essa música agora.";
-   }
-  }
-
-  private async Task<string> UrlAudioPiped(string id) {
-   string[] instancias = {
-    "https://api.piped.private.coffee",
-    "https://pipedapi.kavin.rocks",
-    "https://pipedapi.adminforge.de"
-   };
-   using (var http = new HttpClient()) {
-    http.Timeout = TimeSpan.FromSeconds(15);
-    foreach (var baseUrl in instancias) {
-     try {
-      var texto = await http.GetStringAsync(baseUrl + "/streams/" + id);
-      var o = JsonObject.Parse(texto);
-      if (!o.ContainsKey("audioStreams")) continue;
-      foreach (var item in o["audioStreams"].GetArray()) {
-       var fluxo = item.GetObject();
-       if (fluxo.ContainsKey("url"))
-        return fluxo["url"].GetString();
-      }
-     } catch { }
-    }
-   }
-   return null;
-  }
-
-  private async Task<StorageFile> ArquivoOffline(string id) {
-   try {
-    return await ApplicationData.Current.LocalFolder.GetFileAsync(id + ".m4a");
-   } catch { return null; }
-  }
-
   // ---------- Busca e player ----------
   private async void Carregar(string url) {
    try {
@@ -355,20 +300,10 @@ namespace HaySoundXbox {
    return s.Length == 0 ? "musica" : s;
   }
 
-  private async void Lista_ItemClick(object sender, ItemClickEventArgs e) {
+  private void Lista_ItemClick(object sender, ItemClickEventArgs e) {
    var m = e.ClickedItem as Musica;
    if (m == null) return;
    selecionada = m;
-   var offline = await ArquivoOffline(m.Id);
-   if (offline != null) {
-    PlayerLocal.SetSource(await offline.OpenAsync(FileAccessMode.Read),
-     "audio/mp4");
-    PlayerLocal.Play();
-    tocando = true;
-    BtnPlayPause.Content = "⏸";
-    Tocando.Text = "Tocando offline: " + m.Title;
-    return;
-   }
    PlayerOculto.Navigate(new Uri(
     "https://play.mtamusicas.com/" + Slug(m.Title) + "/" + m.Id));
    tocando = true;
@@ -377,7 +312,6 @@ namespace HaySoundXbox {
   }
 
   private async Task PausarTudo() {
-   PlayerLocal.Pause();
    try {
     await PlayerOculto.InvokeScriptAsync("eval", new[] {
      "document.querySelectorAll('video,audio').forEach(function(m){m.pause()});" +
@@ -392,7 +326,6 @@ namespace HaySoundXbox {
 
   private async void PlayPause_Click(object sender, RoutedEventArgs e) {
    if (tocando) { await PausarTudo(); return; }
-   PlayerLocal.Play();
    try {
     await PlayerOculto.InvokeScriptAsync("eval", new[] {
      "document.querySelectorAll('video,audio').forEach(function(m){m.play()});" +
