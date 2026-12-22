@@ -1,0 +1,19 @@
+<Page x:Class="HaySoundXbox.MainPage"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Background="#08081A">
+ <Grid>
+  <Grid.RowDefinitions>
+   <RowDefinition Height="72"/>
+   <RowDefinition Height="*"/>
+  </Grid.RowDefinitions>
+  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="28,0">
+   <TextBlock Text="HaySound" FontSize="34" FontWeight="Bold" Foreground="White"/>
+   <TextBlock Text="  © H4YZ1N · @XzFelipeZs" FontSize="15" Foreground="#B8B8D8"
+    VerticalAlignment="Bottom" Margin="0,0,0,7"/>
+   <Button x:Name="BtnVoltar" Content="Voltar" Margin="36,0,0,0" Click="Voltar_Click"/>
+   <Button x:Name="BtnRecarregar" Content="Recarregar" Margin="10,0,0,0" Click="Recarregar_Click"/>
+  </StackPanel>
+  <WebView x:Name="Navegador" Grid.Row="1" Source="https://mtamusicas.com.br"/>
+ </Grid>
+</Page>
